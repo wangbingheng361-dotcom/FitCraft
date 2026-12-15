@@ -1,0 +1,264 @@
+# AGENTS.md — 轻塑 FitCraft
+
+「轻塑 FitCraft」是练 + 吃一体化的减脂健身微信小程序。本文件是项目的**唯一规则来源**，人和各类编码代理（Claude Code、Codex 等）都按它工作。代理专属的用法写在各自的入口文件（如 `CLAUDE.md`），不在那里重复本文件的内容。
+
+## 0. 规则优先级
+
+1. **本文件的项目约定**优先于通用规范。冲突时以本文件为准。
+2. **Java 代码**一律遵守 `.agents/skills/java-style/SKILL.md`（Google Java Style + 工程质量），需要时读 `references/` 下的细节。写、改、评审 Java（含测试）前先读，交付前过完它的 §18 自查清单。§12 中关于 `java.util.Date` 的兼容条款不适用本项目（见 §11）。
+3. **业务规则**以后端领域模型和领域测试为准；`docs/prototype/` 是交互原型，用来理解需求，不直接照搬实现（见 `docs/prototype/README.md`）。
+4. 修改规范时：项目约定改本文件；通用 Java 规范只改 `.agents/skills/java-style/` 下的正文。
+
+## 1. 技术栈
+
+| 层面 | 选型 | 版本 |
+|---|---|---|
+| 语言 / 运行时 | Java（虚拟线程已开启） | JDK 25 |
+| 框架 | Spring Boot（Spring Framework 7、Jackson 3） | 4.2.0 |
+| ORM | MyBatis-Flex（`mybatis-flex-spring-boot4-starter` + APT 生成 TableDef） | 1.11.8 |
+| 关系库 / 迁移 | MySQL + Flyway | MySQL 8.4+，Flyway 11 |
+| 缓存 / 会话 | Redis（`StringRedisTemplate`） | 7+ |
+| 对象转换 | MapStruct（+ `lombok-mapstruct-binding`） | 1.6.3 |
+| 样板代码 | Lombok（只在编译期） | Boot 托管 |
+| 接口文档 | springdoc-openapi，`/swagger-ui.html` | 3.x |
+| 测试 | JUnit 6、AssertJ、Mockito、ArchUnit | Boot 托管 / 1.5 |
+| 机检 | Checkstyle 14、Spotless + google-java-format | 见 `backend/pom.xml` |
+| 前端 | uni-app（Vue 3 + TypeScript + Vite）+ Pinia，目标平台微信小程序，H5 用于本地调试 | 见 `frontend/package.json` |
+
+升级任何一项的大版本前先在本文件记录原因和影响面。
+
+## 2. 仓库结构
+
+```
+backend/                     Maven 多模块（groupId com.fitcraft）
+  fitcraft-domain/           领域层：聚合、值对象、领域服务、仓储接口、错误码（不依赖任何框架）
+  fitcraft-application/      应用层：用例编排、Cmd / Query / Vo、Assembler、端口接口
+  fitcraft-infrastructure/   基础设施层：MyBatis-Flex 持久化、Redis 会话、微信网关、Flyway 迁移脚本
+  fitcraft-interfaces/       接口层：REST Controller、鉴权拦截器、统一响应与异常处理
+  fitcraft-bootstrap/        启动装配：Spring Boot 主类、配置文件、领域服务 Bean、架构测试
+  config/checkstyle/         Checkstyle 规则
+frontend/                    uni-app 小程序
+docs/prototype/              交互原型源码（业务规则参考，不参与构建）
+.agents/skills/java-style/   Java 规范正文（各代理共用）
+```
+
+## 3. 后端分层（DDD）
+
+### 3.1 依赖方向
+
+```
+interfaces ──> application ──> domain <── infrastructure
+      └──────────── bootstrap 装配全部 ────────────┘
+```
+
+- 依赖方向由 Maven 模块依赖保证，再由 `fitcraft-bootstrap` 的 `ArchitectureTest`（ArchUnit）兜底：分层依赖、领域层不依赖框架、应用层不依赖 Web/持久化/Redis、接口层不直接访问仓储、`XxxRow` 不出基础设施层、Controller 必须按 Cmd/Query 拆分且只在接口层、`XxxRepositoryImpl` 只在基础设施层。
+- 新增的分层约束**写进 `ArchitectureTest`**，不要只写在文档里。
+- 包按「层 → 限界上下文」组织：`com.fitcraft.<layer>.<context>`，如 `com.fitcraft.domain.body`、`com.fitcraft.infrastructure.persistence.body`。跨上下文共享的只放 `domain.shared`。
+
+### 3.2 命名体系
+
+| 后缀 / 形态 | 所在层 | 用途与写法 |
+|---|---|---|
+| 无后缀（如 `BodyProfile`、`Food`） | domain | 聚合根 / 实体：`@Getter` + `@Builder` + `@AllArgsConstructor(access = PRIVATE)`，**没有 setter**；状态变化走表达意图的方法（`create`、`update`、`recordLogin`） |
+| record（如 `BodyMeasurement`） | domain | 值对象：不可变，紧凑构造器里校验不变量、统一精度 |
+| `XxxCalculator` 等 | domain | 无状态领域服务：`final class`，在 `bootstrap` 的 `DomainServiceConfig` 里声明为 `@Bean` |
+| `XxxRepository` | domain | 仓储接口，按聚合定义，入参出参都是领域对象 |
+| `XxxErrorCode` | domain | 每个上下文一个错误码枚举，实现 `ErrorCode` |
+| `XxxCmd` | application | 写操作入参：`@Data @Builder @NoArgsConstructor @AllArgsConstructor`，只做存在性校验（见 §9） |
+| `XxxQuery` | application | 查询条件超过 2 个参数时封装 |
+| `XxxVo` | application | 出参：record，只含展示需要的字段，枚举可附带 `xxxLabel` |
+| `XxxAssembler` | application | MapStruct：Cmd → 领域值对象、领域对象 → Vo |
+| `XxxAppService` | application | 用例编排：写用例和与之紧密相关的读 |
+| `XxxQueryService` | application | 纯读用例 |
+| `XxxGateway` / `XxxStore` | application | 出站端口（微信、会话存储等），由基础设施层实现 |
+| `XxxRow` | infrastructure | 表映射对象：`@Data` + `@Table`，只在基础设施层出现 |
+| `XxxMapper` | infrastructure | `@Mapper`，继承 `BaseMapper<XxxRow>` |
+| `XxxRowConverter` | infrastructure | MapStruct：Row ↔ 领域对象 |
+| `XxxRepositoryImpl` | infrastructure | 仓储实现 |
+| `XxxClient` | infrastructure | 外部系统客户端，实现 `XxxGateway` |
+| `XxxProperties` | infrastructure | record + `@ConfigurationProperties("fitcraft.xxx")`，字段带默认值 |
+| `XxxCmdController` / `XxxQueryController` | interfaces | 写接口 / 读接口分开 |
+
+### 3.3 一次请求的数据流
+
+```
+Controller（@Valid Cmd、@CurrentUser userId）
+  → AppService（Assembler 把 Cmd 转成值对象；调用聚合的意图方法；控制事务）
+    → 领域对象（校验不变量、计算）
+    → XxxRepository（接口）→ XxxRepositoryImpl → RowConverter → Mapper
+  ← 领域对象 → Assembler → Vo
+← Result.success(vo)
+```
+
+### 3.4 各层规则
+
+**领域层**
+- 只允许依赖 JDK 和编译期的 Lombok；不出现 Spring、MyBatis、Jackson、Jakarta 注解。
+- 不变量在构造器或工厂方法里校验，违反时抛 `BusinessException(XxxErrorCode, 用户可读的提示)`；取值范围用 `DecimalRange.check`，提示语带字段名和合理范围。
+- 金额、体重、营养等小数一律 `BigDecimal`，用字符串构造（`new BigDecimal("1.375")`），舍入方式显式写 `RoundingMode.HALF_UP`；需要落库的值在值对象里按列精度统一（参考 `MeasurementPrecision`），保证接口返回值与之后读库的值一致。
+- 不在领域层取当前时间：时间作为参数传入（`Year`、`Instant`），由应用层从注入的 `Clock` 取得。
+- 计算规则只在领域层实现一次。派生值（如推荐单份营养 `Food.defaultPortionNutrition()`）由领域方法给出，Assembler 只负责搬运。
+
+**应用层**
+- 写用例方法加 `@Transactional(rollbackFor = Exception.class)`；只读方法不加事务。
+- **事务内不做远程调用**：先完成微信 `code2session` 等外部调用，再进入事务写库（参考 `AuthAppService.loginByWeChat`）。
+- 依赖外部系统时先在本层定义端口接口，基础设施层实现；应用层不出现 HTTP、SQL、Redis 类型。
+- 需要当前时间时注入 `java.time.Clock`。
+
+**接口层**
+- Controller 只做参数接收、`@Valid` 校验、调用应用服务、包装 `Result`，不写业务分支。
+- 路径格式 `/api/v1/<上下文>/<资源>`；查询用 GET，幂等的整体保存用 PUT，动作或新建用 POST。
+- 默认所有 `/api/**` 都需要登录；匿名接口在方法上加 `@PublicApi`。
+- 当前用户只能通过 `@CurrentUser Long userId` 取得，**不得从请求体、路径或查询参数接收 userId**。
+
+**基础设施层**：持久化见 §6，Redis 见 §7，外部系统客户端设置连接与读取超时，失败时记 warn 日志并抛对应上下文的业务异常。
+
+## 4. 接口契约
+
+- 统一响应 `Result<T>{code, msg, data}`。业务成功与失败都返回 **HTTP 200**，以 `code` 区分；只有不存在的路由返回 HTTP 404。
+- 通用结果码（`CommonErrorCode`）：
+
+| code | 含义 |
+|---|---|
+| 200 | 成功 |
+| 400 | 参数不合法（校验失败、类型不匹配、请求体无法解析） |
+| 401 | 未登录或会话已失效（前端据此重新登录） |
+| 403 | 无权限 |
+| 404 | 数据不存在 |
+| 500 | 系统异常（不向用户透出细节） |
+| 1000 | 通用业务失败 |
+
+- 业务错误码按上下文分段，每个上下文一个枚举，码值在段内唯一，**发布后不改含义**：
+
+| 段 | 上下文 | 枚举 |
+|---|---|---|
+| 2xxx | 身份与登录 identity | `IdentityErrorCode` |
+| 3xxx | 身体档案 body | `BodyErrorCode`（3001 未建档：前端引导去建档） |
+| 4xxx | 饮食营养 nutrition | 待建 |
+| 5xxx | 训练 training | 待建 |
+| 6xxx | 减脂方案 plan | 待建 |
+
+- 提示语面向用户，用中文写清楚原因和可以怎么改（如“体重(kg)须在 30~250 之间，当前为 20”）；不包含内部 id、表名、堆栈。
+- 异常统一由 `GlobalExceptionHandler` 转换：业务异常记 warn，系统异常记 error 并带堆栈。不要在 Controller 里 try/catch 转 `Result`。
+- 接口字段改名、删字段、改枚举值属于不兼容变更：同步修改 `frontend/src/api/types.ts`，并在提交说明里写明。
+
+## 5. 安全
+
+- 微信 AppSecret 只通过环境变量 `FITCRAFT_WECHAT_APP_SECRET` 注入，**不写进任何提交的文件**；数据库、Redis 口令同理（`FITCRAFT_DB_*`、`FITCRAFT_REDIS_*`）。
+- 微信返回的 `session_key` 不映射、不存储、不打印、不返回给前端。
+- 会话令牌：32 字节 `SecureRandom`，base64url；Redis 里只存令牌的 SHA-256；令牌不进日志、不放 URL。
+- 登录桩 `StubWeChatAuthGateway` 只在 `dev` profile 且 `fitcraft.wechat.stub-enabled=true` 时生效，其它环境不得开启。
+- 日志不记录令牌、openId 全文、手机号等个人标识；需要定位用户时记 userId。
+- 前端只把令牌存在本机 storage，不写日志。
+
+## 6. 持久化（MySQL + MyBatis-Flex + Flyway）
+
+**表结构**
+- 迁移脚本放在 `fitcraft-infrastructure/src/main/resources/db/migration`，命名 `V{序号}__{说明}.sql`。**已在任何共享环境执行过的迁移不得修改**，改结构就新增一个版本；只在本机执行过的可以改，改完删掉本地库重建。
+- 表名、列名 snake_case，表名单数；主键 `id BIGINT AUTO_INCREMENT`。
+- 每张表都有 `created_at` / `updated_at`（`DATETIME(3)`，由库默认值和 `ON UPDATE` 维护），Row 里不映射。
+- 字符集 `utf8mb4`，排序规则 `utf8mb4_0900_ai_ci`；每列都写 `COMMENT`。
+- 不建外键，一致性由领域层保证；唯一键前缀 `uk_`，普通索引前缀 `idx_`。
+- 枚举存枚举名（`VARCHAR`），不存序号；布尔用 `BOOLEAN`；小数用 `DECIMAL`，精度与领域层统一的精度一致；时刻存 `DATETIME(3)`，Java 侧用 `Instant`。
+- 小而封闭、不参与查询的多值集合（如伤病）可以存逗号分隔的 `VARCHAR`，编解码统一用 `DelimitedColumns`。
+- 参考数据（食材库等）通过版本化迁移写入（如 `V2__seed_food_catalog.sql`），不在代码里硬编码。
+- 时区：JDBC URL 使用 `connectionTimeZone=%2B08:00&forceConnectionTimeZoneToSession=true`。用固定偏移而不用 `Asia/Shanghai`，因为 MySQL 未导入时区表时无法识别时区名；中国不实行夏令时，两者等价。
+
+**MyBatis-Flex**
+- Mapper 加 `@Mapper` 并继承 `BaseMapper<XxxRow>`，由 `PersistenceConfig` 统一扫描。
+- 条件查询用 `QueryWrapper` + APT 生成的 TableDef（`FOOD_ROW.CATEGORY.eq(...)`），不手写列名字符串；只有复杂统计 SQL 才写 XML。
+- 新增用 `insertSelective`（让库默认值生效）；保存聚合用 `update(row, false)`，即不忽略 null，整体覆盖，这样用户清空的可选字段会真正清空。
+- 仓储的 `save` 返回持久化后的领域对象（带 id）。
+- 禁止循环里查库（N+1），先批量查询再在内存里组装。
+
+## 7. Redis
+
+- 统一使用 `StringRedisTemplate`，key 格式 `fitcraft:<上下文或用途>:<标识>`，**每个 key 都设置 TTL**。
+- 会话：`fitcraft:session:<sha256(token)>` → userId，TTL 取 `fitcraft.session.ttl`（默认 7 天）。
+- Redis 只放会话和可丢失的缓存，不作为业务数据的唯一来源。没有测量到性能问题前不给数据库查询加缓存。
+
+## 8. MapStruct
+
+- 全局编译参数（`backend/pom.xml`）：`defaultComponentModel=spring`、`defaultInjectionStrategy=constructor`、`unmappedTargetPolicy=ERROR`。目标字段漏映射会编译失败，需要忽略时显式写 `@Mapping(target = "x", ignore = true)` 并说明原因。
+- `XxxAssembler` 在应用层，`XxxRowConverter` 在基础设施层；转换器里不写业务逻辑。
+- 已知问题：record 上“单参数、返回同类型”的方法（如 `NutritionFacts.forGrams`、`Macronutrients.scale`）会被 MapStruct 当成 fluent setter，目标是这类值对象时改用手写的 `default` 方法构造（参考 `FoodRowConverter.toNutrition`）。
+- 单元测试里直接 `new XxxAssemblerImpl()`，不启动 Spring。
+
+## 9. 校验分工
+
+- `XxxCmd` 上只用 `@NotNull` / `@NotBlank` 等存在性与格式校验。
+- 取值范围、跨字段规则、业务规则全部在领域层校验，作为唯一来源，提示语在那里写好。
+- 前端只做必填和数字格式检查，范围以后端返回的提示为准，避免两端规则不一致。
+
+## 10. Java 25 语言特性（覆盖通用规范中按 Java 8 写的条款）
+
+- 值对象、Vo、配置属性、外部接口响应用 `record`；Cmd 沿用 §3.2 的 Lombok 写法。
+- 封闭的取值集合用 `enum`；封闭的类型层级用 `sealed interface` + `record`。
+- 对封闭集合的分支处理用 `switch` 表达式（编译器检查穷尽性），不写 `default`，这样新增枚举值或子类型时编译报错、不会被静默兜住；`switch` 语句仍按 Checkstyle 要求写 `default`。
+- 可以使用 `instanceof` 模式匹配、文本块。
+- `var` 只用于右侧已明确写出类型的局部变量（如 `var list = new ArrayList<Food>()`）。
+- 已开启虚拟线程（`spring.threads.virtual.enabled=true`）：不在请求链路上使用 `ThreadLocal` 传递上下文，用请求属性或方法参数。
+
+## 11. 时间
+
+- 只用 `java.time`，不使用 `java.util.Date`、`Calendar`、`SimpleDateFormat`。
+- 业务时区 `Asia/Shanghai`，由 `bootstrap` 的 `ClockConfig` 提供 `Clock`；代码里不直接调用无参的 `now()`。
+- 时刻用 `Instant`，日期用 `LocalDate`，年份用 `Year`。
+
+## 12. 测试
+
+- 单元测试不启动 Spring 容器：领域层用纯 JUnit；应用层用 Mockito mock 仓储和端口，Assembler 直接 new，`Clock` 用固定时钟；接口层用 `MockHttpServletRequest` 等测试替身。
+- 命名 `方法_场景_预期`，结构 AAA，一个测试只验证一个行为；每个测试方法有一句 Javadoc 说明业务意图。
+- 新增或修改领域规则必须先补领域测试；计算类规则用原型中的示例人设（林晚、陈浩等）给出可核对的数值。
+- `mvn verify` 不得依赖本机 MySQL、Redis 或网络。需要真实中间件的集成测试后续用 Testcontainers 单独接入，并在这里补充运行方式。
+- `ArchitectureTest` 必须保持全绿。
+
+## 13. 构建与机检
+
+在 `backend/` 下执行：
+
+```bash
+mvn spotless:apply   # 按 google-java-format 格式化
+mvn verify           # 编译 + Spotless 检查 + Checkstyle + 单元测试 + 架构测试
+```
+
+- `validate` 阶段执行 `spotless:check` 和 `checkstyle:check`（含测试代码），**任何违规都会让构建失败**；仓库没有存量豁免，新代码保持零违规。
+- Checkstyle 规则在 `backend/config/checkstyle/checkstyle.xml`，与 java-style 技能 §19 的口径一致：方法 ≤ 80 行、圈复杂度 ≤ 15、if/for 嵌套 ≤ 3 层、参数 ≤ 5 个、文件 ≤ 1000 行、所有类型/方法/字段都要有 Javadoc、`@author`/`@since` 格式、禁止通配符 import、`System.out`、`printStackTrace`、`parallelStream`、`SimpleDateFormat`。
+- 类注释的 `@since` 写文件的实际创建时间，格式 `yyyy/MM/dd HH:mm:ss.`。
+- 本地启动：先 `mvn install -DskipTests`，再 `mvn -pl fitcraft-bootstrap spring-boot:run -Dspring-boot.run.profiles=dev`；或直接运行 `java -jar fitcraft-bootstrap/target/fitcraft.jar --spring.profiles.active=dev`。`dev` profile 连本机 MySQL、Redis，并开启登录桩；未指定 profile 时所有连接信息都必须来自环境变量。
+- 接口文档：启动后访问 `/swagger-ui.html`。
+
+## 14. 前端约定（`frontend/`）
+
+- 结构：`src/api`（`http.ts` 请求封装、`types.ts` 接口类型、按上下文分文件的接口函数）、`src/stores`（Pinia）、`src/pages/<tab>/index.vue`、`src/constants`（枚举文案）、`src/utils`、`src/static`。
+- 页面不直接调用 `uni.request`，一律走 `api/http.ts` 的 `request<T>`：它负责附加 Bearer 令牌、拆开 `Result`、没有令牌时先登录、遇到 401 重新登录并重试一次，失败抛 `ApiError(code, message)`。
+- `types.ts` 与后端 Vo / Cmd 一一对应；后端结果码用具名常量（如 `BodyErrorCode.PROFILE_NOT_FOUND`），不写裸数字。
+- **前端不做业务计算**：代谢指标、份量营养、方案安全校验等都由后端领域层算好下发，前端只负责展示和交互。
+- 样式：设计令牌是 `App.vue` 里 `page` 上的 CSS 变量（取自原型），页面样式只引用变量；尺寸用 `rpx`；页面样式加 `scoped`。
+- 平台差异用 uni-app 条件编译（`// #ifdef MP-WEIXIN`），不在运行时判断平台。
+- 小程序主包上限 2 MB：静态图片控制体积，食材图片上线前迁到 CDN。
+- 环境变量：`VITE_API_BASE_URL`（后端地址，H5 开发经 Vite 代理转发）、`VITE_DEV_LOGIN_CODE`（H5 开发登录用，只对后端登录桩有效）。生产地址必须是小程序后台配置的 HTTPS 合法域名。
+- 命令：`npm run dev:h5`（浏览器调试）、`npm run dev:mp-weixin`（产物在 `dist/dev/mp-weixin`，用微信开发者工具导入）、`npm run build:mp-weixin`、`npm run type-check`。小程序 AppID 填在 `src/manifest.json` 的 `mp-weixin.appid`。
+
+## 15. 功能路线图（对照原型 `docs/prototype/engine.js`）
+
+| 上下文 | 状态 | 原型中的规则 |
+|---|---|---|
+| identity 身份 | 已完成：微信登录、会话、登出 | — |
+| body 身体档案 | 已完成：档案保存、BMI/BMR/TDEE/安全下限/理想体重/腰臀比/饮水 | `calcBaseMetabolism`；待做：体重记录与 `generateBodyReport` |
+| nutrition 饮食 | 已完成：食材库查询 | 待做：`calcItemMacros`、`evaluateDiet`（五维评分与提醒）、`findSmartSwaps`、`calcCheatMealRescue`、外食指南 |
+| training 训练 | 待建 | 动作库 `WORKOUT_LIBRARY`，按伤病（膝盖、腰椎）替换动作 |
+| plan 减脂方案 | 待建 | `calcDayTargets`、`buildWeekMealsForPlan`、`calcWeeklyPrepSummary`、`validateCustomPlan`（7 条安全规则）、内置方案与饮食策略 |
+
+新增一个上下文的落地顺序：领域模型与领域测试 → 仓储接口 → 迁移脚本 → Row / Mapper / RowConverter / RepositoryImpl → Cmd / Vo / Assembler / AppService 与测试 → Controller → 错误码 → 前端 `types.ts`、接口函数与页面 → `mvn verify` 与 `npm run type-check`。
+
+## 16. 交付检查清单
+
+- [ ] 分层与命名符合 §3，`ArchitectureTest` 通过。
+- [ ] Java 代码过完 java-style §18 自查清单。
+- [ ] `mvn verify` 通过（Spotless、Checkstyle、单元测试、架构测试）。
+- [ ] 改了前端时 `npm run type-check` 通过，并在 H5 或微信开发者工具里实际操作过改动的页面。
+- [ ] 表结构变更通过新增 Flyway 版本完成，没有修改共享环境已执行的迁移。
+- [ ] 接口有不兼容变更时，前端 `types.ts` 已同步。
+- [ ] 没有提交口令、AppSecret、令牌；日志里没有令牌和个人标识。
+- [ ] 交付说明如实写明执行了哪些检查，没执行的写“未执行”。

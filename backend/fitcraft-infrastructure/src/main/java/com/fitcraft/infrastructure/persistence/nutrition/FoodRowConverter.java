@@ -1,0 +1,59 @@
+package com.fitcraft.infrastructure.persistence.nutrition;
+
+import com.fitcraft.domain.nutrition.Food;
+import com.fitcraft.domain.nutrition.Macronutrients;
+import com.fitcraft.domain.nutrition.NutritionFacts;
+import com.fitcraft.infrastructure.persistence.DelimitedColumns;
+import java.util.List;
+import org.mapstruct.Mapper;
+import org.mapstruct.Mapping;
+
+/**
+ * 食材 Row → 领域模型转换：拍平的营养列组装为值对象，标签列拆分为列表.
+ *
+ * @author wbh.
+ * @since 2026/12/15 06:09:12.
+ */
+@Mapper
+public interface FoodRowConverter {
+
+  /**
+   * Row 重建领域模型.
+   *
+   * @param row 表映射对象.
+   * @return 食材.
+   */
+  @Mapping(target = "nutritionPer100g", source = ".")
+  Food toDomain(FoodRow row);
+
+  /**
+   * 批量重建领域模型.
+   *
+   * @param rows 表映射对象列表.
+   * @return 食材列表.
+   */
+  List<Food> toDomains(List<FoodRow> rows);
+
+  /**
+   * 营养列组装为营养成分值对象.
+   *
+   * <p>显式构造而不交给 MapStruct：值对象上的 {@code forGrams}/{@code scale} 会被误判为 fluent setter.
+   *
+   * @param row 表映射对象.
+   * @return 每 100g 营养成分.
+   */
+  default NutritionFacts toNutrition(FoodRow row) {
+    Macronutrients macros = new Macronutrients(row.getProteinG(), row.getCarbsG(), row.getFatG());
+    return new NutritionFacts(row.getEnergyKcal(), macros, row.getFiberG(), row.getSodiumMg());
+  }
+
+  /**
+   * 标签列解码为列表.
+   *
+   * @param column 逗号分隔的标签.
+   * @return 标签列表.
+   */
+  default List<String> toTags(String column) {
+    return DelimitedColumns.splitToList(column);
+  }
+}

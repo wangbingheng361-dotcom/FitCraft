@@ -1,0 +1,23 @@
+# 构建产物
+target/
+dist/
+unpackage/
+node_modules/
+
+# IDE 与系统文件
+.idea/
+*.iml
+.vscode/
+.DS_Store
+
+# 本地配置与密钥（口令只通过环境变量注入）
+.env.local
+.env.*.local
+application-local.yml
+*.key
+
+# Claude Code 本机设置
+.claude/settings.local.json
+
+# 日志
+*.log

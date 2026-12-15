@@ -1,0 +1,58 @@
+{
+  "pages": [
+    {
+      "path": "pages/today/index",
+      "style": { "navigationBarTitleText": "今日" }
+    },
+    {
+      "path": "pages/diet/index",
+      "style": { "navigationBarTitleText": "饮食" }
+    },
+    {
+      "path": "pages/plan/index",
+      "style": { "navigationBarTitleText": "方案" }
+    },
+    {
+      "path": "pages/body/index",
+      "style": { "navigationBarTitleText": "身体" }
+    }
+  ],
+  "globalStyle": {
+    "navigationBarTextStyle": "black",
+    "navigationBarTitleText": "轻塑 FitCraft",
+    "navigationBarBackgroundColor": "#F6F7F9",
+    "backgroundColor": "#F6F7F9"
+  },
+  "tabBar": {
+    "color": "#9CA3AF",
+    "selectedColor": "#0D9488",
+    "backgroundColor": "#FFFFFF",
+    "borderStyle": "white",
+    "list": [
+      {
+        "pagePath": "pages/today/index",
+        "text": "今日",
+        "iconPath": "static/tabbar/today.png",
+        "selectedIconPath": "static/tabbar/today-active.png"
+      },
+      {
+        "pagePath": "pages/diet/index",
+        "text": "饮食",
+        "iconPath": "static/tabbar/diet.png",
+        "selectedIconPath": "static/tabbar/diet-active.png"
+      },
+      {
+        "pagePath": "pages/plan/index",
+        "text": "方案",
+        "iconPath": "static/tabbar/plan.png",
+        "selectedIconPath": "static/tabbar/plan-active.png"
+      },
+      {
+        "pagePath": "pages/body/index",
+        "text": "身体",
+        "iconPath": "static/tabbar/body.png",
+        "selectedIconPath": "static/tabbar/body-active.png"
+      }
+    ]
+  }
+}

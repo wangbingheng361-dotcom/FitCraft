@@ -1,0 +1,30 @@
+{
+  "name": "轻塑 FitCraft",
+  "appid": "",
+  "description": "练 + 吃一体化的减脂健身小程序",
+  "versionName": "0.1.0",
+  "versionCode": "1",
+  "transformPx": false,
+  "vueVersion": "3",
+  "locale": "zh-Hans",
+  "mp-weixin": {
+    "appid": "",
+    "setting": {
+      "urlCheck": false,
+      "es6": true,
+      "postcss": true,
+      "minified": true
+    },
+    "lazyCodeLoading": "requiredComponents",
+    "usingComponents": true
+  },
+  "h5": {
+    "title": "轻塑 FitCraft",
+    "router": {
+      "mode": "hash"
+    }
+  },
+  "uniStatistics": {
+    "enable": false
+  }
+}

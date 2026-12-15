@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>轻塑 FitCraft — 减脂健身小程序原型 v2.0</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <!-- 极简原型预览切换栏 -->
+  <div class="proto-bar">
+    <div class="proto-brand">
+      <span class="proto-dot"></span>
+      <span>轻塑 FitCraft · 交互原型</span>
+    </div>
+    <div class="proto-group" id="personaBar"></div>
+    <div class="proto-group">
+      <select class="proto-select" id="scenarioSelect" onchange="App.runScenario(this.value); this.value='';">
+        <option value="">验证把关场景...</option>
+        <option value="starve">饮食红灯：低于基础代谢</option>
+        <option value="cheat">饮食超标：奶茶+炸鸡对冲</option>
+        <option value="bad_plan">方案拦截：一周7练+极端节食+膝伤HIIT</option>
+        <option value="report">直接打开个人身体报告</option>
+      </select>
+      <button class="proto-pill" onclick="App.resetData()">重置</button>
+    </div>
+  </div>
+
+  <!-- 微信小程序真机交互框 -->
+  <div class="phone-bezel">
+    <div class="phone-screen">
+      <header class="wx-topbar">
+        <div class="status-row">
+          <span>09:41</span>
+          <div class="island"></div>
+          <span>5G 100%</span>
+        </div>
+        <div class="nav-row">
+          <div class="nav-title" id="navTitle">今日</div>
+          <div class="wx-capsule" aria-label="微信胶囊">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2.6"/><circle cx="19" cy="12" r="2"/></svg>
+            <span class="wx-cap-sep"></span>
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3" fill="currentColor"/></svg>
+          </div>
+        </div>
+      </header>
+
+      <main class="app-viewport" id="appViewport"></main>
+
+      <nav class="wx-tabbar" id="tabBar">
+        <button class="tab-btn active" data-tab="today">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5.5v-6.5h-5V21H4a1 1 0 0 1-1-1z"/></svg>
+          <span>今日</span>
+        </button>
+        <button class="tab-btn" data-tab="diet">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M3 2v7c0 1.1.9 2 2 2h4a2 2 0 0 0 2-2V2"/><path d="M7 2v20"/><path d="M21 15V2a5 5 0 0 0-5 5v6c0 1.1.9 2 2 2h3v7"/></svg>
+          <span>饮食</span>
+        </button>
+        <button class="tab-btn" data-tab="plan">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/><path d="m9 16 2 2 4-4"/></svg>
+          <span>方案</span>
+        </button>
+        <button class="tab-btn" data-tab="body">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M3 17l6-6 4 4 8-8"/><path d="M17 7h4v4"/></svg>
+          <span>身体</span>
+        </button>
+      </nav>
+
+      <div id="modalRoot"></div>
+      <div id="toastRoot"></div>
+    </div>
+  </div>
+
+  <script src="data.js"></script>
+  <script src="engine.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
