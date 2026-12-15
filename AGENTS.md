@@ -240,15 +240,17 @@ mvn verify           # 编译 + Spotless 检查 + Checkstyle + 单元测试 + �
 - 环境变量：`VITE_API_BASE_URL`（后端地址，H5 开发经 Vite 代理转发）、`VITE_DEV_LOGIN_CODE`（H5 开发登录用，只对后端登录桩有效）。生产地址必须是小程序后台配置的 HTTPS 合法域名。
 - 命令：`npm run dev:h5`（浏览器调试）、`npm run dev:mp-weixin`（产物在 `dist/dev/mp-weixin`，用微信开发者工具导入）、`npm run build:mp-weixin`、`npm run type-check`。小程序 AppID 填在 `src/manifest.json` 的 `mp-weixin.appid`。
 
-## 15. 功能路线图（对照原型 `docs/prototype/engine.js`）
+## 15. 限界上下文与原型规则
 
-| 上下文 | 状态 | 原型中的规则 |
-|---|---|---|
-| identity 身份 | 已完成：微信登录、会话、登出 | — |
-| body 身体档案 | 已完成：档案保存、BMI/BMR/TDEE/安全下限/理想体重/腰臀比/饮水 | `calcBaseMetabolism`；待做：体重记录与 `generateBodyReport` |
-| nutrition 饮食 | 已完成：食材库查询 | 待做：`calcItemMacros`、`evaluateDiet`（五维评分与提醒）、`findSmartSwaps`、`calcCheatMealRescue`、外食指南 |
-| training 训练 | 待建 | 动作库 `WORKOUT_LIBRARY`，按伤病（膝盖、腰椎）替换动作 |
-| plan 减脂方案 | 待建 | `calcDayTargets`、`buildWeekMealsForPlan`、`calcWeeklyPrepSummary`、`validateCustomPlan`（7 条安全规则）、内置方案与饮食策略 |
+各上下文对应的原型规则如下。**进度和具体待办只记在 [TODO.md](TODO.md)**，这里不写状态，避免两处不一致。
+
+| 上下文 | 原型中的规则与数据 |
+|---|---|
+| identity 身份 | — |
+| body 身体档案 | `calcBaseMetabolism`、`generateBodyReport`、体重记录 |
+| nutrition 饮食 | `FOOD_DB`、`calcItemMacros`、`evaluateDiet`、`findSmartSwaps`、`calcCheatMealRescue`、`EATING_OUT_GUIDE`、`MEAL_INSPIRATIONS` |
+| training 训练 | `WORKOUT_LIBRARY`，按伤病替换动作 |
+| plan 减脂方案 | `DIET_STRATEGIES`、`BUILTIN_PLANS`、`calcDayTargets`、`validateCustomPlan`（9 项检查）、`buildWeekMealsForPlan`、`calcWeeklyPrepSummary` |
 
 新增一个上下文的落地顺序：领域模型与领域测试 → 仓储接口 → 迁移脚本 → Row / Mapper / RowConverter / RepositoryImpl → Cmd / Vo / Assembler / AppService 与测试 → Controller → 错误码 → 前端 `types.ts`、接口函数与页面 → `mvn verify` 与 `npm run type-check`。
 
@@ -261,4 +263,5 @@ mvn verify           # 编译 + Spotless 检查 + Checkstyle + 单元测试 + �
 - [ ] 表结构变更通过新增 Flyway 版本完成，没有修改共享环境已执行的迁移。
 - [ ] 接口有不兼容变更时，前端 `types.ts` 已同步。
 - [ ] 没有提交口令、AppSecret、令牌；日志里没有令牌和个人标识。
+- [ ] `TODO.md` 已同步：完成的项已勾选，新发现的待办已补充。
 - [ ] 交付说明如实写明执行了哪些检查，没执行的写“未执行”。

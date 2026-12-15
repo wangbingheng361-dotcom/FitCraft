@@ -8,7 +8,7 @@
 | `frontend/` | uni-app（Vue 3 + TypeScript）微信小程序，H5 用于本地调试 |
 | `docs/prototype/` | 交互原型源码，业务规则参考 |
 
-开发规范、分层约定、构建与检查命令见 [AGENTS.md](AGENTS.md)。
+开发规范、分层约定、构建与检查命令见 [AGENTS.md](AGENTS.md)，待办与进度见 [TODO.md](TODO.md)。
 
 ## 快速开始
 
