@@ -12,6 +12,8 @@ import java.time.LocalDate;
  * @param workoutDone 当日训练是否已完成.
  * @param plan 执行中的方案；尚未启用方案时为 null，目标按默认参数计算.
  * @param targets 当日目标.
+ * @param waterMl 当日已饮水量，单位 ml.
+ * @param waterTargetMl 每日饮水目标，单位 ml，来自身体档案的代谢指标.
  * @author wbh.
  * @since 2026/12/16 23:12:30.
  */
@@ -21,4 +23,6 @@ public record TodayVo(
     String readinessLabel,
     boolean workoutDone,
     TodayPlanVo plan,
-    DayTargetsVo targets) {}
+    DayTargetsVo targets,
+    int waterMl,
+    int waterTargetMl) {}

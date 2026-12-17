@@ -34,4 +34,7 @@ public class DailyCheckInRow {
 
   /** 当日训练是否完成. */
   private Boolean workoutDone;
+
+  /** 当日饮水量，单位 ml. */
+  private Integer waterMl;
 }

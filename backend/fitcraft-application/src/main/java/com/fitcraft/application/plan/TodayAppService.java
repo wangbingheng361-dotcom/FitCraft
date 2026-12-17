@@ -84,6 +84,23 @@ public class TodayAppService {
   }
 
   /**
+   * 记录今日饮水量（整体覆盖），返回刷新后的今日视图.
+   *
+   * @param userId 当前用户 id.
+   * @param cmd 当日饮水量.
+   * @return 今日视图.
+   */
+  @Transactional(rollbackFor = Exception.class)
+  public TodayVo recordWater(Long userId, UpdateWaterCmd cmd) {
+    BodySnapshot body = bodyProfileAppService.loadSnapshot(userId);
+    DailyCheckIn checkIn = loadCheckIn(userId, LocalDate.now(clock));
+    checkIn.recordWater(cmd.getWaterMl());
+    DailyCheckIn saved = dailyCheckInRepository.save(checkIn);
+    log.info("记录今日饮水, userId={}, waterMl={}", userId, saved.getWaterMl());
+    return toTodayVo(body, saved);
+  }
+
+  /**
    * 读取当天的打卡，尚未打卡时取默认状态.
    *
    * @param userId 用户 id.
@@ -111,6 +128,6 @@ public class TodayAppService {
     TodayPlanVo planVo =
         plan.map(found -> planAssembler.toTodayPlanVo(found, found.weekOn(checkIn.getDate())))
             .orElse(null);
-    return planAssembler.toTodayVo(checkIn, planVo, targets);
+    return planAssembler.toTodayVo(checkIn, planVo, targets, body.metrics().targetWaterMl());
   }
 }

@@ -1,6 +1,7 @@
 import type {
   ActivityLevel,
   DayOfWeek,
+  DietAlertLevel,
   DietStrategy,
   FoodCategory,
   FoodWarning,
@@ -100,4 +101,22 @@ export const WEEKDAY_LABELS: Record<DayOfWeek, string> = {
   FRIDAY: '周五',
   SATURDAY: '周六',
   SUNDAY: '周日',
+}
+
+/** 饮食状态灯颜色（引用设计令牌）. */
+export const DIET_STATUS_TONES: Record<DietAlertLevel, string> = {
+  RED: 'var(--red)',
+  AMBER: 'var(--amber)',
+  GREEN: 'var(--brand)',
+  INFO: 'var(--ink-3)',
+}
+
+/** 饮食评分等级颜色，键为后端给出的等级符号；“-”表示还没有添加食材. */
+export const DIET_GRADE_TONES: Record<string, string> = {
+  S: 'var(--brand)',
+  A: 'var(--brand)',
+  B: 'var(--blue)',
+  C: 'var(--amber)',
+  D: 'var(--red)',
+  '-': 'var(--ink-3)',
 }

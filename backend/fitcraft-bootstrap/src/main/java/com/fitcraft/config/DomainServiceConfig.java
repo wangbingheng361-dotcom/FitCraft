@@ -1,6 +1,9 @@
 package com.fitcraft.config;
 
 import com.fitcraft.domain.body.MetabolismCalculator;
+import com.fitcraft.domain.nutrition.DietEvaluator;
+import com.fitcraft.domain.nutrition.DietFixCalculator;
+import com.fitcraft.domain.nutrition.SmartSwapFinder;
 import com.fitcraft.domain.plan.DayTargetCalculator;
 import com.fitcraft.domain.plan.PlanSafetyChecker;
 import com.fitcraft.domain.plan.WeekMenuPlanner;
@@ -55,5 +58,35 @@ public class DomainServiceConfig {
   @Bean
   public WeekMenuPlanner weekMenuPlanner(DayTargetCalculator dayTargetCalculator) {
     return new WeekMenuPlanner(dayTargetCalculator);
+  }
+
+  /**
+   * 注册饮食评分领域服务.
+   *
+   * @return 饮食评分器.
+   */
+  @Bean
+  public DietEvaluator dietEvaluator() {
+    return new DietEvaluator();
+  }
+
+  /**
+   * 注册一键补足份量计算领域服务.
+   *
+   * @return 一键补足份量计算.
+   */
+  @Bean
+  public DietFixCalculator dietFixCalculator() {
+    return new DietFixCalculator();
+  }
+
+  /**
+   * 注册等值换菜领域服务.
+   *
+   * @return 换菜查找器.
+   */
+  @Bean
+  public SmartSwapFinder smartSwapFinder() {
+    return new SmartSwapFinder();
   }
 }

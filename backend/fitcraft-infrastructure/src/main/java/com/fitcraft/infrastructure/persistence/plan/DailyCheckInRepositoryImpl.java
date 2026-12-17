@@ -6,6 +6,7 @@ import com.fitcraft.domain.plan.DailyCheckIn;
 import com.fitcraft.domain.plan.DailyCheckInRepository;
 import com.mybatisflex.core.query.QueryWrapper;
 import java.time.LocalDate;
+import java.util.List;
 import java.util.Optional;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Repository;
@@ -40,6 +41,24 @@ public class DailyCheckInRepositoryImpl implements DailyCheckInRepository {
             .where(DAILY_CHECK_IN_ROW.USER_ID.eq(userId))
             .and(DAILY_CHECK_IN_ROW.CHECK_DATE.eq(date));
     return Optional.ofNullable(checkInMapper.selectOneByQuery(query)).map(converter::toCheckIn);
+  }
+
+  /**
+   * 查询一段日期内的打卡.
+   *
+   * @param userId 用户 id.
+   * @param from 起始日期（含）.
+   * @param to 结束日期（含）.
+   * @return 打卡，按日期排列.
+   */
+  @Override
+  public List<DailyCheckIn> findByUserIdBetween(Long userId, LocalDate from, LocalDate to) {
+    QueryWrapper query =
+        QueryWrapper.create()
+            .where(DAILY_CHECK_IN_ROW.USER_ID.eq(userId))
+            .and(DAILY_CHECK_IN_ROW.CHECK_DATE.between(from, to))
+            .orderBy(DAILY_CHECK_IN_ROW.CHECK_DATE.asc());
+    return checkInMapper.selectListByQuery(query).stream().map(converter::toCheckIn).toList();
   }
 
   /**

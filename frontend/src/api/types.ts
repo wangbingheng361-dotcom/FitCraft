@@ -43,6 +43,22 @@ export type PlanCheckCode =
   | 'KNEE_HIGH_IMPACT'
   | 'SESSION_TOO_LONG'
   | 'ALL_PASSED'
+export type DietAlertLevel = 'RED' | 'AMBER' | 'GREEN' | 'INFO'
+export type DietAlertCode =
+  | 'EMPTY_DAY'
+  | 'BELOW_BMR'
+  | 'OVER_BUDGET'
+  | 'LOW_FAT'
+  | 'EXTREME_LOW_CARB'
+  | 'LOW_PROTEIN'
+  | 'INDULGE_DETECTED'
+  | 'LOW_FIBER'
+  | 'HIGH_GI'
+  | 'HIGH_SODIUM'
+  | 'ALL_GOOD'
+/** ADD_FOODS：调用一键补足接口；OPEN_RESCUE：按 excessKcal 打开大餐对冲. */
+export type DietFixAction = 'ADD_FOODS' | 'OPEN_RESCUE'
+export type DietDimension = 'CALORIE' | 'PROTEIN' | 'BALANCE' | 'FIBER' | 'CLEAN'
 /** 后端 java.time.DayOfWeek 的枚举名，周一在前. */
 export type DayOfWeek =
   | 'MONDAY'
@@ -275,6 +291,15 @@ export interface TodayVo {
   /** 尚未启用方案时为 null，目标按默认参数计算. */
   plan: TodayPlanVo | null
   targets: DayTargetsVo
+  /** 当日已饮水量 ml. */
+  waterMl: number
+  /** 每日饮水目标 ml，来自身体档案的代谢指标. */
+  waterTargetMl: number
+}
+
+/** PUT /api/v1/plan/today/water 请求体：整体覆盖当天饮水量. */
+export interface UpdateWaterCmd {
+  waterMl: number
 }
 
 /** PUT /api/v1/plan/today/status 请求体. */
@@ -346,4 +371,153 @@ export interface WorkoutRoutineVo {
   exercises: ExerciseVo[]
   /** 伤病安全提示；用户没有伤病时为 null. */
   safetyNotice: string | null
+}
+
+/** 饮食周历上的一天. */
+export interface DietDaySummaryVo {
+  /** yyyy-MM-dd. */
+  date: string
+  dayOfWeek: DayOfWeek
+  today: boolean
+  /** 调整过为 true；否则沿用方案推荐餐单. */
+  customized: boolean
+  targetKcal: number
+  energyKcal: number
+  /** 0~100；没有添加食材时为 0. */
+  score: number
+  /** S/A/B/C/D，没有添加食材时为“-”. */
+  grade: string
+  status: DietAlertLevel
+}
+
+/** GET /api/v1/diet/week 返回：本周周一到周日. */
+export interface DietWeekVo {
+  /** yyyy-MM-dd（业务时区）. */
+  today: string
+  days: DietDaySummaryVo[]
+}
+
+export interface DietItemVo {
+  foodCode: string
+  foodName: string
+  category: FoodCategory
+  grams: number
+  handPortion: string
+  nutrition: NutritionVo
+  highGi: boolean
+  warning: FoodWarning | null
+  warningLabel: string | null
+}
+
+export interface DietMealVo {
+  slot: MealSlot
+  slotLabel: string
+  energyKcal: number
+  /** 本餐建议预算 kcal. */
+  budgetKcal: number
+  items: DietItemVo[]
+}
+
+export interface DimensionScoreVo {
+  dimension: DietDimension
+  label: string
+  score: number
+  maxScore: number
+}
+
+export interface DietAlertVo {
+  code: DietAlertCode
+  level: DietAlertLevel
+  title: string
+  detail: string
+  /** 一键修正按钮文案；没有时为 null. */
+  fixLabel: string | null
+  fixAction: DietFixAction | null
+  /** 超预算的热量 kcal，只有 OVER_BUDGET 有值. */
+  excessKcal: number | null
+}
+
+export interface DietEvaluationVo {
+  totals: NutritionVo
+  score: number
+  grade: string
+  gradeLabel: string
+  status: DietAlertLevel
+  uniqueFoods: number
+  dimensions: DimensionScoreVo[]
+  alerts: DietAlertVo[]
+}
+
+/** GET /api/v1/diet/days/{date} 与饮食记录写接口返回. */
+export interface DietDayVo {
+  date: string
+  dayOfWeek: DayOfWeek
+  today: boolean
+  customized: boolean
+  /** 今天按当天打卡的身体状态与训练完成情况计算. */
+  targets: DayTargetsVo
+  /** 四餐，按餐次顺序排列. */
+  meals: DietMealVo[]
+  evaluation: DietEvaluationVo
+}
+
+export interface DietItemCmd {
+  foodCode: string
+  grams: number
+}
+
+export interface DietMealCmd {
+  slot: MealSlot
+  items: DietItemCmd[]
+}
+
+/** PUT /api/v1/diet/days/{date} 请求体：缺少的餐次视为空. */
+export interface SaveDietDayCmd {
+  meals: DietMealCmd[]
+}
+
+/** POST /api/v1/diet/days/{date}/copy 请求体. */
+export interface CopyDietDayCmd {
+  /** yyyy-MM-dd，须在本周内. */
+  targetDate: string
+}
+
+/** GET /api/v1/diet/swaps 列表项. */
+export interface SwapOptionVo {
+  foodCode: string
+  foodName: string
+  grams: number
+  handPortion: string
+  nutrition: NutritionVo
+  /** 与原食材的热量差 kcal，正数表示更高. */
+  kcalDiff: number
+}
+
+/** GET /api/v1/diet/inspirations 列表项. */
+export interface MealInspirationVo {
+  code: string
+  slot: MealSlot
+  slotLabel: string
+  scene: string
+  title: string
+  energyKcal: number
+  items: DietItemVo[]
+}
+
+/** GET /api/v1/diet/eating-out-guides 列表项. */
+export interface EatingOutGuideVo {
+  scene: string
+  recommended: string
+  moderate: string
+  avoid: string
+}
+
+/** GET /api/v1/diet/rescue 返回. */
+export interface CheatMealRescueVo {
+  excessKcal: number
+  fatEquivGrams: number
+  perDayTrimKcal: number
+  walkMinutes: number
+  reassurance: string
+  steps: string[]
 }

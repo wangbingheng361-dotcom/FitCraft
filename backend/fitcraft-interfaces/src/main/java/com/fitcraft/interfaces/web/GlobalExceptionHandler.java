@@ -9,6 +9,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.validation.FieldError;
 import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
@@ -84,6 +85,17 @@ public class GlobalExceptionHandler {
   @ExceptionHandler(MethodArgumentTypeMismatchException.class)
   public Result<Void> handleTypeMismatch(MethodArgumentTypeMismatchException e) {
     return Result.fail(CommonErrorCode.PARAM_INVALID, "参数类型不匹配: " + e.getName());
+  }
+
+  /**
+   * 缺少必填的查询参数.
+   *
+   * @param e 缺参异常.
+   * @return 失败响应.
+   */
+  @ExceptionHandler(MissingServletRequestParameterException.class)
+  public Result<Void> handleMissingParameter(MissingServletRequestParameterException e) {
+    return Result.fail(CommonErrorCode.PARAM_INVALID, "缺少参数: " + e.getParameterName());
   }
 
   /**

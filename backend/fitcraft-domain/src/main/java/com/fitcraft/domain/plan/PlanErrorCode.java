@@ -20,7 +20,9 @@ public enum PlanErrorCode implements ErrorCode {
   /** 用户还没有执行中的方案：前端引导去方案库. */
   NO_ACTIVE_PLAN(6003, "还没有启用减脂方案"),
   /** 热量缺口、减重速率、训练时长或排期超出合理范围. */
-  SETTINGS_OUT_OF_RANGE(6004, "方案参数超出合理范围");
+  SETTINGS_OUT_OF_RANGE(6004, "方案参数超出合理范围"),
+  /** 每日打卡的数据（如饮水量）超出合理范围. */
+  CHECK_IN_OUT_OF_RANGE(6005, "打卡数据超出合理范围");
 
   /** 对外错误码. */
   private final int code;

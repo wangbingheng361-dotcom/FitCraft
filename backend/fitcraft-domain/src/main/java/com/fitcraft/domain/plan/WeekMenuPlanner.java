@@ -1,23 +1,39 @@
 package com.fitcraft.domain.plan;
 
 import com.fitcraft.domain.body.BodySnapshot;
+import com.fitcraft.domain.nutrition.DietEvaluator;
 import com.fitcraft.domain.nutrition.Food;
+import com.fitcraft.domain.nutrition.FoodCategory;
+import com.fitcraft.domain.nutrition.Meal;
+import com.fitcraft.domain.nutrition.MealItem;
 import com.fitcraft.domain.nutrition.MealSlot;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.DayOfWeek;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.EnumSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
 /**
  * 一周餐单装配领域服务：按方案为周一到周日各选一份餐单模板，并按当天目标热量等比缩放克重.
  *
- * <p>口径与原型 {@code engine.js#buildWeekMealsForPlan} 一致. 无状态纯计算，由启动模块注册为单例 Bean.
+ * <p>模板选择与缩放口径取自原型 {@code engine.js#buildWeekMealsForPlan}，并保证推荐餐单不低于安全热量下限，否则用户什么都没改，
+ * 推荐餐单就被饮食评分判为红色“低于基础代谢底线”. 与原型的两处不同：
+ *
+ * <ul>
+ *   <li>缩放上限由 1.45 倍放宽到 2 倍：大基数人设（如陈浩休息日需要约 1.7 倍）按 1.45 倍封顶时低于安全下限近 100 kcal； 单份仍不超过 450g.
+ *   <li>按 10g 取整后低于安全下限时（目标被安全下限托底的日子），按餐次顺序给主食和蛋白类食材轮流加 10g，直到不低于安全下限.
+ *   <li>标准版缩放后钠超过“钠偏高”提醒线（{@link DietEvaluator#SODIUM_ALERT_MG}）时，改用同种类的低钠版：卤牛腱、全麦吐司、波奇碗等按大份量放大后，
+ *       大基数用户与热量高的日子会被提醒钠偏高. 其余情况保留原型搭配.
+ * </ul>
+ *
+ * <p>无状态纯计算，由启动模块注册为单例 Bean.
  *
  * @author wbh.
  * @since 2026/12/16 22:20:45.
@@ -35,8 +51,8 @@ public final class WeekMenuPlanner {
   /** 克重缩放比例下限. */
   private static final BigDecimal MIN_SCALE = new BigDecimal("0.75");
 
-  /** 克重缩放比例上限. */
-  private static final BigDecimal MAX_SCALE = new BigDecimal("1.45");
+  /** 克重缩放比例上限（原型为 1.45，见类注释）. */
+  private static final BigDecimal MAX_SCALE = new BigDecimal("2.00");
 
   /** 缩放比例的精度. */
   private static final int SCALE_PRECISION = 6;
@@ -52,6 +68,13 @@ public final class WeekMenuPlanner {
 
   /** 缩放后克重上限，单位 g. */
   private static final int MAX_GRAMS = 450;
+
+  /** 补足到安全下限时每次加的克重，单位 g. */
+  private static final int TOP_UP_GRAMS = 10;
+
+  /** 补足到安全下限时可以加量的食材大类：主食与蛋白. */
+  private static final Set<FoodCategory> TOP_UP_CATEGORIES =
+      EnumSet.of(FoodCategory.CARB, FoodCategory.PROTEIN);
 
   /** 营养成分的基准克重. */
   private static final BigDecimal BASE_GRAMS = BigDecimal.valueOf(100);
@@ -73,30 +96,75 @@ public final class WeekMenuPlanner {
    *
    * @param settings 方案参数.
    * @param body 身体状况.
-   * @param templates 全部餐单模板.
+   * @param templates 全部餐单模板，每种标准版一份，低钠版可选.
    * @param foodsByCode 模板用到的食材，按编码索引.
    * @return 一周餐单.
-   * @throws IllegalStateException 模板或食材数据缺失时（参考数据不完整，属于系统问题）.
+   * @throws IllegalStateException 标准版模板或食材数据缺失时（参考数据不完整，属于系统问题）.
    */
   public WeekMenu plan(
       PlanSettings settings,
       BodySnapshot body,
       List<MealTemplate> templates,
       Map<String, Food> foodsByCode) {
-    Map<MealTemplateKind, MealTemplate> templatesByKind =
-        templates.stream().collect(Collectors.toMap(MealTemplate::kind, Function.identity()));
+    Map<MealTemplateKind, MealTemplate> standard = byKind(templates, MealTemplateVariant.STANDARD);
+    Map<MealTemplateKind, MealTemplate> lowSodium =
+        byKind(templates, MealTemplateVariant.LOW_SODIUM);
+    int safeMinKcal = body.metrics().safeMinKcal();
     List<DayMenu> days = new ArrayList<>(WeeklySchedule.DAYS_PER_WEEK);
     for (DayOfWeek day : DayOfWeek.values()) {
       DayTargets targets = dayTargetCalculator.calculate(body, settings, DayCondition.planned(day));
       MealTemplateKind kind = templateFor(settings, day, targets.trainingDay());
-      MealTemplate template = templatesByKind.get(kind);
+      MealTemplate template = standard.get(kind);
       if (template == null) {
         throw new IllegalStateException("缺少餐单模板: " + kind);
       }
-      days.add(
-          new DayMenu(targets, kind, scaledMeals(template, targets.targetKcal(), foodsByCode)));
+      List<Meal> meals = mealsOf(template, targets.targetKcal(), safeMinKcal, foodsByCode);
+      if (sodiumMg(meals) > DietEvaluator.SODIUM_ALERT_MG && lowSodium.containsKey(kind)) {
+        template = lowSodium.get(kind);
+        meals = mealsOf(template, targets.targetKcal(), safeMinKcal, foodsByCode);
+      }
+      days.add(new DayMenu(targets, kind, template.variant(), meals));
     }
     return new WeekMenu(days);
+  }
+
+  /**
+   * 按种类索引某一版本的模板.
+   *
+   * @param templates 全部餐单模板.
+   * @param variant 模板版本.
+   * @return 该版本的模板，按种类索引.
+   * @throws IllegalStateException 同一种类、同一版本有多份模板时.
+   */
+  private static Map<MealTemplateKind, MealTemplate> byKind(
+      List<MealTemplate> templates, MealTemplateVariant variant) {
+    return templates.stream()
+        .filter(template -> template.variant() == variant)
+        .collect(Collectors.toMap(MealTemplate::kind, Function.identity()));
+  }
+
+  /**
+   * 按模板生成当天四餐：先按目标热量缩放，取整后低于安全下限时补足.
+   *
+   * @param template 餐单模板.
+   * @param targetKcal 当天目标热量，单位 kcal.
+   * @param safeMinKcal 安全热量下限，单位 kcal.
+   * @param foodsByCode 食材索引.
+   * @return 四餐，按餐次顺序排列.
+   */
+  private static List<Meal> mealsOf(
+      MealTemplate template, int targetKcal, int safeMinKcal, Map<String, Food> foodsByCode) {
+    return toppedUp(scaledMeals(template, targetKcal, foodsByCode), safeMinKcal);
+  }
+
+  /**
+   * 合计四餐的钠.
+   *
+   * @param meals 四餐.
+   * @return 钠，单位 mg.
+   */
+  private static int sodiumMg(List<Meal> meals) {
+    return meals.stream().mapToInt(meal -> meal.nutrition().sodiumMg()).sum();
   }
 
   /**
@@ -122,14 +190,14 @@ public final class WeekMenuPlanner {
   }
 
   /**
-   * 按目标热量与模板热量之比缩放克重，比例限制在 0.75~1.45 之间.
+   * 按目标热量与模板热量之比缩放克重，比例限制在 0.75~2 之间.
    *
    * @param template 餐单模板.
    * @param targetKcal 当天目标热量，单位 kcal.
    * @param foodsByCode 食材索引.
    * @return 四餐，按餐次顺序排列.
    */
-  private static List<PlannedMeal> scaledMeals(
+  private static List<Meal> scaledMeals(
       MealTemplate template, int targetKcal, Map<String, Food> foodsByCode) {
     BigDecimal templateKcal =
         template.items().stream()
@@ -145,7 +213,7 @@ public final class WeekMenuPlanner {
     }
     BigDecimal finalScale = scale;
     return Arrays.stream(MealSlot.values())
-        .map(slot -> new PlannedMeal(slot, scaledItems(template, slot, finalScale, foodsByCode)))
+        .map(slot -> new Meal(slot, scaledItems(template, slot, finalScale, foodsByCode)))
         .toList();
   }
 
@@ -158,13 +226,13 @@ public final class WeekMenuPlanner {
    * @param foodsByCode 食材索引.
    * @return 本餐食材.
    */
-  private static List<PlannedItem> scaledItems(
+  private static List<MealItem> scaledItems(
       MealTemplate template, MealSlot slot, BigDecimal scale, Map<String, Food> foodsByCode) {
     return template.items().stream()
         .filter(item -> item.slot() == slot)
         .map(item -> {
           Food food = foodOf(item, foodsByCode);
-          return PlannedItem.of(food, scaledGrams(food, item.grams(), scale));
+          return MealItem.of(food, scaledGrams(food, item.grams(), scale));
         })
         .toList();
   }
@@ -188,6 +256,81 @@ public final class WeekMenuPlanner {
             .multiply(GRAM_STEP)
             .intValueExact();
     return Math.clamp(scaled, MIN_GRAMS, MAX_GRAMS);
+  }
+
+  /**
+   * 取整后低于安全下限时，按餐次顺序给主食和蛋白类食材轮流加 10g（单份不超过 450g、零卡饮品不动），直到不低于安全下限.
+   *
+   * @param meals 缩放后的四餐.
+   * @param safeMinKcal 安全热量下限，单位 kcal.
+   * @return 不低于安全下限的四餐；所有可加量的食材都到上限时，返回能达到的最大份量.
+   */
+  private static List<Meal> toppedUp(List<Meal> meals, int safeMinKcal) {
+    int total = meals.stream().mapToInt(Meal::energyKcal).sum();
+    if (total >= safeMinKcal) {
+      return meals;
+    }
+    List<MealSlot> slots = new ArrayList<>();
+    List<MealItem> items = new ArrayList<>();
+    for (Meal meal : meals) {
+      for (MealItem item : meal.items()) {
+        slots.add(meal.slot());
+        items.add(item);
+      }
+    }
+    List<Integer> candidates = new ArrayList<>();
+    for (int index = 0; index < items.size(); index++) {
+      if (canTopUp(items.get(index).food())) {
+        candidates.add(index);
+      }
+    }
+    int cursor = 0;
+    int stalled = 0;
+    while (total < safeMinKcal && stalled < candidates.size()) {
+      int index = candidates.get(cursor % candidates.size());
+      cursor++;
+      MealItem item = items.get(index);
+      if (item.grams() + TOP_UP_GRAMS > MAX_GRAMS) {
+        stalled++;
+        continue;
+      }
+      stalled = 0;
+      MealItem bigger = MealItem.of(item.food(), item.grams() + TOP_UP_GRAMS);
+      total += bigger.nutrition().energyKcal() - item.nutrition().energyKcal();
+      items.set(index, bigger);
+    }
+    return Arrays.stream(MealSlot.values())
+        .map(slot -> new Meal(slot, itemsOf(slot, slots, items)))
+        .toList();
+  }
+
+  /**
+   * 判断食材能否用来补足热量：主食或蛋白类，且不是零卡饮品.
+   *
+   * @param food 食材.
+   * @return 可以加量时为 true.
+   */
+  private static boolean canTopUp(Food food) {
+    return TOP_UP_CATEGORIES.contains(food.getCategory())
+        && food.getNutritionPer100g().energyKcal() >= UNSCALED_BELOW_KCAL_PER_100G;
+  }
+
+  /**
+   * 取出某一餐的食材，保持原顺序.
+   *
+   * @param slot 餐次.
+   * @param slots 每份食材所在的餐次，与 items 一一对应.
+   * @param items 全天食材.
+   * @return 这一餐的食材.
+   */
+  private static List<MealItem> itemsOf(MealSlot slot, List<MealSlot> slots, List<MealItem> items) {
+    List<MealItem> result = new ArrayList<>();
+    for (int index = 0; index < items.size(); index++) {
+      if (slots.get(index) == slot) {
+        result.add(items.get(index));
+      }
+    }
+    return result;
   }
 
   /**

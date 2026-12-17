@@ -2,6 +2,7 @@ package com.fitcraft.infrastructure.persistence.plan;
 
 import com.fitcraft.domain.nutrition.MealSlot;
 import com.fitcraft.domain.plan.MealTemplateKind;
+import com.fitcraft.domain.plan.MealTemplateVariant;
 import com.mybatisflex.annotation.Id;
 import com.mybatisflex.annotation.KeyType;
 import com.mybatisflex.annotation.Table;
@@ -25,6 +26,9 @@ public class MealTemplateItemRow {
 
   /** 所属模板. */
   private MealTemplateKind template;
+
+  /** 模板版本. */
+  private MealTemplateVariant variant;
 
   /** 餐次. */
   private MealSlot mealSlot;

@@ -1,6 +1,9 @@
 package com.fitcraft.domain.plan;
 
 import com.fitcraft.domain.nutrition.FoodCategory;
+import com.fitcraft.domain.nutrition.Meal;
+import com.fitcraft.domain.nutrition.MealItem;
+import java.time.DayOfWeek;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -26,12 +29,42 @@ public record WeekMenu(List<DayMenu> days) {
   }
 
   /**
+   * 按星期取当天餐单.
+   *
+   * @param dayOfWeek 星期几.
+   * @return 当天餐单.
+   * @throws IllegalArgumentException 周餐单里没有这一天时.
+   */
+  public DayMenu day(DayOfWeek dayOfWeek) {
+    return days.stream()
+        .filter(day -> day.targets().dayOfWeek() == dayOfWeek)
+        .findFirst()
+        .orElseThrow(() -> new IllegalArgumentException("周餐单缺少 " + dayOfWeek));
+  }
+
+  /**
+   * 换入用户调整过的日子，其余日子保持方案推荐；备餐清单随之按调整后的餐单汇总.
+   *
+   * @param adjustedMeals 调整过的日子的四餐，按星期索引.
+   * @return 新的周餐单.
+   */
+  public WeekMenu withAdjustedDays(Map<DayOfWeek, List<Meal>> adjustedMeals) {
+    return new WeekMenu(
+        days.stream()
+            .map(day -> {
+              List<Meal> meals = adjustedMeals.get(day.targets().dayOfWeek());
+              return meals == null ? day : day.withMeals(meals);
+            })
+            .toList());
+  }
+
+  /**
    * 汇总一周备餐清单，口径与原型 {@code engine.js#calcWeeklyPrepSummary} 一致：按食材累计克重与餐数，按大类分组，组内按克重从多到少.
    *
    * @return 非空的分组，按蛋白质、主食、蔬果、油脂的顺序排列.
    */
   public List<PrepGroup> prepList() {
-    Map<String, List<PlannedItem>> itemsByFood =
+    Map<String, List<MealItem>> itemsByFood =
         days.stream()
             .flatMap(day -> day.meals().stream())
             .flatMap(meal -> meal.items().stream())
@@ -44,7 +77,7 @@ public record WeekMenu(List<DayMenu> days) {
             .map(items ->
                 new PrepItem(
                     items.getFirst().food(),
-                    items.stream().mapToInt(PlannedItem::grams).sum(),
+                    items.stream().mapToInt(MealItem::grams).sum(),
                     items.size()))
             .toList();
     return PREP_CATEGORY_ORDER.stream()

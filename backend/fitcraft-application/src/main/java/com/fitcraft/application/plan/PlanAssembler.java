@@ -1,6 +1,8 @@
 package com.fitcraft.application.plan;
 
 import com.fitcraft.application.training.WorkoutVo;
+import com.fitcraft.domain.nutrition.Meal;
+import com.fitcraft.domain.nutrition.MealItem;
 import com.fitcraft.domain.plan.DailyCheckIn;
 import com.fitcraft.domain.plan.DayMenu;
 import com.fitcraft.domain.plan.DayTargets;
@@ -9,8 +11,6 @@ import com.fitcraft.domain.plan.PlanCheckResult;
 import com.fitcraft.domain.plan.PlanPhase;
 import com.fitcraft.domain.plan.PlanSettings;
 import com.fitcraft.domain.plan.PlanTemplate;
-import com.fitcraft.domain.plan.PlannedItem;
-import com.fitcraft.domain.plan.PlannedMeal;
 import com.fitcraft.domain.plan.PrepGroup;
 import com.fitcraft.domain.plan.PrepItem;
 import com.fitcraft.domain.plan.UserPlan;
@@ -132,6 +132,7 @@ public interface PlanAssembler {
    * @param checkIn 当日打卡.
    * @param plan 执行中方案摘要，可为 null.
    * @param targets 当日目标.
+   * @param waterTargetMl 每日饮水目标，单位 ml.
    * @return 今日视图.
    */
   @Mapping(target = "date", source = "checkIn.date")
@@ -140,7 +141,9 @@ public interface PlanAssembler {
   @Mapping(target = "workoutDone", source = "checkIn.workoutDone")
   @Mapping(target = "plan", source = "plan")
   @Mapping(target = "targets", source = "targets")
-  TodayVo toTodayVo(DailyCheckIn checkIn, TodayPlanVo plan, DayTargets targets);
+  @Mapping(target = "waterMl", source = "checkIn.waterMl")
+  @Mapping(target = "waterTargetMl", source = "waterTargetMl")
+  TodayVo toTodayVo(DailyCheckIn checkIn, TodayPlanVo plan, DayTargets targets, int waterTargetMl);
 
   /**
    * 一周餐单的一天转视图.
@@ -172,7 +175,7 @@ public interface PlanAssembler {
    */
   @Mapping(target = "slotLabel", source = "slot.label")
   @Mapping(target = "energyKcal", expression = "java(meal.energyKcal())")
-  MealVo toVo(PlannedMeal meal);
+  MealVo toVo(Meal meal);
 
   /**
    * 餐单食材转视图.
@@ -183,7 +186,7 @@ public interface PlanAssembler {
   @Mapping(target = "foodCode", source = "food.code")
   @Mapping(target = "foodName", source = "food.name")
   @Mapping(target = "energyKcal", source = "nutrition.energyKcal")
-  MealItemVo toVo(PlannedItem item);
+  MealItemVo toVo(MealItem item);
 
   /**
    * 备餐分组转视图.

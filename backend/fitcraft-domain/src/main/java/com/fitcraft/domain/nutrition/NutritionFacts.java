@@ -2,6 +2,7 @@ package com.fitcraft.domain.nutrition;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.util.List;
 import java.util.Objects;
 
 /**
@@ -27,6 +28,20 @@ public record NutritionFacts(
   public NutritionFacts {
     Objects.requireNonNull(macros, "macros");
     Objects.requireNonNull(fiberG, "fiberG");
+  }
+
+  /**
+   * 合计多份营养成分；没有任何一份时为全零.
+   *
+   * @param parts 各份营养成分.
+   * @return 合计.
+   */
+  public static NutritionFacts sum(List<NutritionFacts> parts) {
+    return new NutritionFacts(
+        parts.stream().mapToInt(NutritionFacts::energyKcal).sum(),
+        Macronutrients.sum(parts.stream().map(NutritionFacts::macros).toList()),
+        parts.stream().map(NutritionFacts::fiberG).reduce(BigDecimal.ZERO, BigDecimal::add),
+        parts.stream().mapToInt(NutritionFacts::sodiumMg).sum());
   }
 
   /**

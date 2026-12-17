@@ -112,6 +112,22 @@ class TodayAppServiceTest {
     assertThat(vo.targets().recommendedWorkout().type()).isEqualTo(WorkoutType.STRETCH);
   }
 
+  /** 饮水打卡：整体覆盖当天饮水量，并返回档案给出的饮水目标；身体状态保持不变. */
+  @Test
+  void recordWater_validAmount_savesAndReturnsTarget() {
+    givenGentleCutStartedToday();
+    when(dailyCheckInRepository.findByUserIdAndDate(USER_ID, TODAY)).thenReturn(Optional.empty());
+    when(dailyCheckInRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
+
+    TodayVo vo = service.recordWater(USER_ID, UpdateWaterCmd.builder().waterMl(750).build());
+
+    assertThat(vo.waterMl()).isEqualTo(750);
+    assertThat(vo.waterTargetMl())
+        .isEqualTo(PlanTestFixtures.linWan().metrics().targetWaterMl())
+        .isPositive();
+    assertThat(vo.readiness()).isEqualTo(Readiness.NORMAL);
+  }
+
   /** 用户今天启用了温和减脂方案. */
   private void givenGentleCutStartedToday() {
     UserPlan plan = UserPlan.start(USER_ID, PlanSelection.of(PlanTestFixtures.gentleCut()), TODAY);

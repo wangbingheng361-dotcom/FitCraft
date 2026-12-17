@@ -9,6 +9,7 @@ import type {
   PrepGroupVo,
   TodayVo,
   UpdateTodayStatusCmd,
+  UpdateWaterCmd,
 } from './types'
 
 /** 减脂方案相关的业务结果码，与后端 PlanErrorCode 保持一致. */
@@ -17,6 +18,7 @@ export const PlanErrorCode = {
   PLAN_BLOCKED: 6002,
   NO_ACTIVE_PLAN: 6003,
   SETTINGS_OUT_OF_RANGE: 6004,
+  CHECK_IN_OUT_OF_RANGE: 6005,
 } as const
 
 export function listPlanTemplates(): Promise<PlanTemplateVo[]> {
@@ -57,4 +59,8 @@ export function getToday(): Promise<TodayVo> {
 
 export function updateTodayStatus(cmd: UpdateTodayStatusCmd): Promise<TodayVo> {
   return request<TodayVo>({ url: '/api/v1/plan/today/status', method: 'PUT', data: cmd })
+}
+
+export function updateTodayWater(cmd: UpdateWaterCmd): Promise<TodayVo> {
+  return request<TodayVo>({ url: '/api/v1/plan/today/water', method: 'PUT', data: cmd })
 }

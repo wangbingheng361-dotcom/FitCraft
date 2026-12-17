@@ -1,5 +1,6 @@
 package com.fitcraft.application.plan;
 
+import static com.fitcraft.application.plan.PlanTestFixtures.CLOCK;
 import static com.fitcraft.application.plan.PlanTestFixtures.TODAY;
 import static com.fitcraft.application.plan.PlanTestFixtures.USER_ID;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -9,11 +10,15 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.fitcraft.application.body.BodyProfileAppService;
+import com.fitcraft.domain.nutrition.DietDay;
+import com.fitcraft.domain.nutrition.DietDayRepository;
 import com.fitcraft.domain.nutrition.Food;
 import com.fitcraft.domain.nutrition.FoodCategory;
 import com.fitcraft.domain.nutrition.FoodRepository;
 import com.fitcraft.domain.nutrition.GlycemicIndex;
 import com.fitcraft.domain.nutrition.Macronutrients;
+import com.fitcraft.domain.nutrition.Meal;
+import com.fitcraft.domain.nutrition.MealItem;
 import com.fitcraft.domain.nutrition.MealSlot;
 import com.fitcraft.domain.nutrition.NutritionFacts;
 import com.fitcraft.domain.nutrition.SwapGroup;
@@ -22,6 +27,7 @@ import com.fitcraft.domain.plan.MealTemplate;
 import com.fitcraft.domain.plan.MealTemplateItem;
 import com.fitcraft.domain.plan.MealTemplateKind;
 import com.fitcraft.domain.plan.MealTemplateRepository;
+import com.fitcraft.domain.plan.MealTemplateVariant;
 import com.fitcraft.domain.plan.PlanErrorCode;
 import com.fitcraft.domain.plan.PlanSelection;
 import com.fitcraft.domain.plan.UserPlan;
@@ -30,6 +36,7 @@ import com.fitcraft.domain.plan.WeekMenuPlanner;
 import com.fitcraft.domain.shared.BusinessException;
 import java.math.BigDecimal;
 import java.time.DayOfWeek;
+import java.time.LocalDate;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.List;
@@ -62,6 +69,9 @@ class WeekMenuQueryServiceTest {
   /** 食材仓储. */
   @Mock private FoodRepository foodRepository;
 
+  /** 饮食记录仓储. */
+  @Mock private DietDayRepository dietDayRepository;
+
   /** 被测服务. */
   private WeekMenuQueryService service;
 
@@ -75,7 +85,9 @@ class WeekMenuQueryServiceTest {
             mealTemplateRepository,
             foodRepository,
             new WeekMenuPlanner(new DayTargetCalculator()),
-            new PlanAssemblerImpl());
+            dietDayRepository,
+            new PlanAssemblerImpl(),
+            CLOCK);
     when(bodyProfileAppService.loadSnapshot(USER_ID)).thenReturn(PlanTestFixtures.linWan());
   }
 
@@ -111,6 +123,27 @@ class WeekMenuQueryServiceTest {
     assertThat(groups.getFirst().items().getFirst().times()).isEqualTo(7);
   }
 
+  /** 用户本周调整过的日子换入周餐单，备餐清单按调整后的餐单汇总；只查本周（周一到周日）的饮食记录. */
+  @Test
+  void getPrepList_adjustedWednesday_aggregatesAdjustedMeals() {
+    givenGentleCutWithTemplates();
+    Food chicken = food("chicken_breast", FoodCategory.PROTEIN, 133);
+    DietDay wednesday =
+        DietDay.create(
+            USER_ID,
+            LocalDate.of(2026, 12, 16),
+            List.of(new Meal(MealSlot.BREAKFAST, List.of(MealItem.of(chicken, 500)))));
+    when(dietDayRepository.findByUserIdBetween(
+            USER_ID, LocalDate.of(2026, 12, 14), LocalDate.of(2026, 12, 20)))
+        .thenReturn(List.of(wednesday));
+
+    List<PrepGroupVo> groups = service.getPrepList(USER_ID);
+
+    assertThat(groups.get(0).items().getFirst().times()).isEqualTo(7);
+    assertThat(groups.get(1).items().getFirst().foodName()).isEqualTo("brown_rice");
+    assertThat(groups.get(1).items().getFirst().times()).isEqualTo(6);
+  }
+
   /** 没有执行中的方案时不生成餐单. */
   @Test
   void getWeekMenu_noPlan_throwsNoActivePlan() {
@@ -132,7 +165,7 @@ class WeekMenuQueryServiceTest {
             new MealTemplateItem(MealSlot.LUNCH, "brown_rice", 200));
     List<MealTemplate> templates =
         Arrays.stream(MealTemplateKind.values())
-            .map(kind -> new MealTemplate(kind, items))
+            .map(kind -> new MealTemplate(kind, MealTemplateVariant.STANDARD, items))
             .toList();
     when(mealTemplateRepository.findAll()).thenReturn(templates);
     when(foodRepository.findByCodes(anyCollection()))

@@ -33,21 +33,21 @@ import java.util.List;
 import java.util.Set;
 
 /**
- * 方案应用层测试数据：固定时钟在 2026-12-14（周一），人设取原型中的林晚.
+ * 方案应用层测试数据：固定时钟在 2026-12-14（周一），人设取原型中的林晚；饮食用例测试也复用.
  *
  * @author wbh.
  * @since 2026/12/16 23:34:00.
  */
-final class PlanTestFixtures {
+public final class PlanTestFixtures {
 
   /** 当前用户 id. */
-  static final Long USER_ID = 7L;
+  public static final Long USER_ID = 7L;
 
   /** 固定时钟对应的业务日期，周一. */
-  static final LocalDate TODAY = LocalDate.of(2026, 12, 14);
+  public static final LocalDate TODAY = LocalDate.of(2026, 12, 14);
 
   /** 固定时钟：北京时间 2026-12-14 09:00. */
-  static final Clock CLOCK =
+  public static final Clock CLOCK =
       Clock.fixed(Instant.parse("2026-12-14T01:00:00Z"), ZoneId.of("Asia/Shanghai"));
 
   /** 工具类不实例化. */
@@ -58,7 +58,7 @@ final class PlanTestFixtures {
    *
    * @return 身体状况.
    */
-  static BodySnapshot linWan() {
+  public static BodySnapshot linWan() {
     BodyProfile profile =
         BodyProfile.create(
             USER_ID,
@@ -74,7 +74,7 @@ final class PlanTestFixtures {
    *
    * @return 内置方案.
    */
-  static PlanTemplate gentleCut() {
+  public static PlanTemplate gentleCut() {
     return template(
         "plan_gentle_cut",
         DietStrategy.CARB_CYCLE,

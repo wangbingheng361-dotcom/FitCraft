@@ -1,6 +1,7 @@
 package com.fitcraft.domain.plan;
 
 import java.time.LocalDate;
+import java.util.List;
 import java.util.Optional;
 
 /**
@@ -19,6 +20,16 @@ public interface DailyCheckInRepository {
    * @return 打卡；当天尚未打卡时为空.
    */
   Optional<DailyCheckIn> findByUserIdAndDate(Long userId, LocalDate date);
+
+  /**
+   * 查询一段日期内的打卡.
+   *
+   * @param userId 用户 id.
+   * @param from 起始日期（含）.
+   * @param to 结束日期（含）.
+   * @return 打卡，按日期排列；没有时为空列表.
+   */
+  List<DailyCheckIn> findByUserIdBetween(Long userId, LocalDate from, LocalDate to);
 
   /**
    * 保存打卡：无主键时新增，有主键时整体覆盖.

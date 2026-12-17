@@ -3,7 +3,7 @@ import { computed, ref } from 'vue'
 import { onShow } from '@dcloudio/uni-app'
 import { BodyErrorCode } from '@/api/body'
 import { ApiError } from '@/api/http'
-import { getToday, updateTodayStatus } from '@/api/plan'
+import { getToday, updateTodayStatus, updateTodayWater } from '@/api/plan'
 import { getWorkoutRoutine } from '@/api/training'
 import type { Readiness, TodayVo, WorkoutRoutineVo } from '@/api/types'
 import { READINESS_OPTIONS, WEEKDAY_LABELS } from '@/constants/labels'
@@ -116,6 +116,40 @@ function toggleWorkoutDone(): void {
   if (today.value) {
     saveStatus(today.value.readiness, !today.value.workoutDone)
   }
+}
+
+/** 每次点击记录一杯水 250ml，与原型一致；上限由后端校验. */
+const CUP_ML = 250
+
+const waterPercent = computed(() => {
+  if (!today.value || today.value.waterTargetMl <= 0) {
+    return '0%'
+  }
+  return `${Math.min(100, Math.round((today.value.waterMl / today.value.waterTargetMl) * 100))}%`
+})
+
+const waterCups = computed(() => Math.floor((today.value?.waterMl ?? 0) / CUP_ML))
+
+async function changeWater(cups: number): Promise<void> {
+  if (!today.value || saving.value) {
+    return
+  }
+  const waterMl = Math.max(0, today.value.waterMl + cups * CUP_ML)
+  if (waterMl === today.value.waterMl) {
+    return
+  }
+  saving.value = true
+  try {
+    today.value = await updateTodayWater({ waterMl })
+  } catch (error) {
+    showError(error)
+  } finally {
+    saving.value = false
+  }
+}
+
+function goDiet(): void {
+  uni.switchTab({ url: '/pages/diet/index' })
 }
 
 function goBody(): void {
@@ -251,6 +285,27 @@ function goPlan(): void {
         </view>
       </view>
 
+      <view class="diet-link" @tap="goDiet">逐餐记录、评分与换菜 ›</view>
+
+      <view class="sec-bar">饮水打卡</view>
+      <view class="card">
+        <view class="water-head">
+          <text class="water-value">
+            <text class="water-num">{{ today.waterMl }}</text> / {{ today.waterTargetMl }} ml
+          </text>
+          <text class="water-cups">已喝 {{ waterCups }} 杯</text>
+        </view>
+        <view class="water-bar">
+          <view class="water-fill" :style="{ width: waterPercent }" />
+        </view>
+        <view class="btn-row water-btns">
+          <button class="btn btn-soft" :disabled="saving || today.waterMl === 0" @tap="changeWater(-1)">
+            撤销一杯
+          </button>
+          <button class="btn btn-primary" :disabled="saving" @tap="changeWater(1)">+1 杯（250ml）</button>
+        </view>
+      </view>
+
       <view v-if="metrics" class="card metrics">
         <view class="metric">
           <text class="metric-label">TDEE</text>
@@ -276,6 +331,54 @@ function goPlan(): void {
 </template>
 
 <style scoped>
+.diet-link {
+  margin: -4rpx 4rpx 8rpx;
+  text-align: right;
+  font-size: 24rpx;
+  font-weight: 600;
+  color: var(--brand-dark);
+}
+
+.water-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+}
+
+.water-value {
+  font-size: 24rpx;
+  color: var(--ink-2);
+}
+
+.water-num {
+  font-size: 40rpx;
+  font-weight: 700;
+  color: var(--blue);
+}
+
+.water-cups {
+  font-size: 22rpx;
+  color: var(--ink-3);
+}
+
+.water-bar {
+  margin-top: 16rpx;
+  height: 14rpx;
+  border-radius: 14rpx;
+  background: var(--blue-soft);
+  overflow: hidden;
+}
+
+.water-fill {
+  height: 100%;
+  border-radius: 14rpx;
+  background: var(--blue);
+}
+
+.water-btns {
+  margin-top: 20rpx;
+}
+
 .greeting {
   display: flex;
   flex-direction: column;

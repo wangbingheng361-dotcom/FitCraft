@@ -79,6 +79,19 @@ final class PlanFixtures {
   }
 
   /**
+   * 体重取建档上限 250kg 的大基数男性（其余同陈浩），用来验证缩放到上限 2 倍的餐单.
+   *
+   * @return 身体状况.
+   */
+  static BodySnapshot heaviest() {
+    return snapshot(
+        info(Gender.MALE, 1994, "176"),
+        "250.0",
+        "120.0",
+        new FitnessCondition(ActivityLevel.LIGHT, Set.of(Injury.KNEE)));
+  }
+
+  /**
    * 苏禾：24 岁女性、166cm、49.5kg、目标 53kg、中度活动；BMI 18.0 偏瘦，TDEE 1941.
    *
    * @return 身体状况.
@@ -128,6 +141,22 @@ final class PlanFixtures {
         350,
         "0.5",
         WeeklySchedule.of(UPPER, HIIT, REST, LOWER, HIIT, REST, STRETCH));
+  }
+
+  /**
+   * 居家无器械紧致塑形：均衡控卡、缺口 200、周降 0.25，目标为紧致塑形.
+   *
+   * @return 方案参数.
+   */
+  static PlanSettings homeTone() {
+    return PlanSettings.builder()
+        .goal(PlanGoal.RECOMP)
+        .dietStrategy(DietStrategy.BALANCED)
+        .deficitKcal(200)
+        .weeklyRateKg(new BigDecimal("0.25"))
+        .sessionMinutes(32)
+        .schedule(WeeklySchedule.of(CORE, LOWER, REST, UPPER, STRETCH, CORE, REST))
+        .build();
   }
 
   /**

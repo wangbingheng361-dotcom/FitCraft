@@ -7,6 +7,7 @@ import com.fitcraft.application.plan.PlanAppService;
 import com.fitcraft.application.plan.TodayAppService;
 import com.fitcraft.application.plan.TodayVo;
 import com.fitcraft.application.plan.UpdateTodayStatusCmd;
+import com.fitcraft.application.plan.UpdateWaterCmd;
 import com.fitcraft.interfaces.web.Result;
 import com.fitcraft.interfaces.web.auth.CurrentUser;
 import io.swagger.v3.oas.annotations.Operation;
@@ -93,5 +94,19 @@ public class PlanCmdController {
       @Parameter(hidden = true) @CurrentUser Long userId,
       @Valid @RequestBody UpdateTodayStatusCmd cmd) {
     return Result.success(todayAppService.updateStatus(userId, cmd));
+  }
+
+  /**
+   * 记录今日饮水量，整体覆盖当天的饮水量.
+   *
+   * @param userId 当前用户 id.
+   * @param cmd 当日饮水量.
+   * @return 刷新后的今日视图；超出 0~5000ml 时返回 6005.
+   */
+  @Operation(summary = "记录今日饮水")
+  @PutMapping("/today/water")
+  public Result<TodayVo> updateTodayWater(
+      @Parameter(hidden = true) @CurrentUser Long userId, @Valid @RequestBody UpdateWaterCmd cmd) {
+    return Result.success(todayAppService.recordWater(userId, cmd));
   }
 }
