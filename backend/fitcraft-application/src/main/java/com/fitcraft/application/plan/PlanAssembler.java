@@ -1,5 +1,6 @@
 package com.fitcraft.application.plan;
 
+import com.fitcraft.application.training.WorkoutVo;
 import com.fitcraft.domain.plan.DailyCheckIn;
 import com.fitcraft.domain.plan.DayMenu;
 import com.fitcraft.domain.plan.DayTargets;
@@ -148,7 +149,7 @@ public interface PlanAssembler {
    * @return 一天视图.
    */
   @Mapping(target = "dayOfWeek", source = "targets.dayOfWeek")
-  @Mapping(target = "workout", source = "targets.scheduledWorkout")
+  @Mapping(target = "workout", source = "targets.recommendedWorkout")
   @Mapping(target = "trainingDay", source = "targets.trainingDay")
   @Mapping(target = "dietTag", source = "targets.dietTag")
   @Mapping(target = "targetKcal", source = "targets.targetKcal")
@@ -212,20 +213,13 @@ public interface PlanAssembler {
   PrepItemVo toVo(PrepItem item);
 
   /**
-   * 训练类型转视图；枚举的属性逐项搬运.
+   * 训练类型转视图.
    *
    * @param type 训练类型.
    * @return 训练视图.
    */
   default WorkoutVo toVo(WorkoutType type) {
-    return new WorkoutVo(
-        type,
-        type.getLabel(),
-        type.getShortLabel(),
-        type.getDurationMinutes(),
-        type.getEnergyKcal(),
-        type.isHighImpact(),
-        type.getFocus());
+    return WorkoutVo.of(type);
   }
 
   /**

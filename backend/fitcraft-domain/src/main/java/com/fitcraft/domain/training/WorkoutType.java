@@ -1,12 +1,14 @@
 package com.fitcraft.domain.training;
 
+import com.fitcraft.domain.body.BodySnapshot;
 import lombok.AllArgsConstructor;
 import lombok.Getter;
 
 /**
  * 训练类型：方案每周排期里每天对应一种类型，时长与消耗取自原型 {@code data.js#WORKOUT_LIBRARY}.
  *
- * <p>方案规则会按具体类型分支（HIIT 拦截、上下肢连练、休息日判断），因此用枚举建模；各类型的动作明细属于训练上下文，后续单独入库.
+ * <p>方案规则会按具体类型分支（HIIT 拦截、上下肢连练、休息日判断），因此用枚举建模；各类型的动作明细是可运营的参考数据， 由 {@link WorkoutRoutine}
+ * 从迁移导入的动作库加载.
  *
  * @author wbh.
  * @since 2026/12/16 21:52:10.
@@ -65,5 +67,15 @@ public enum WorkoutType {
    */
   public boolean isMajorMuscleSplit() {
     return this == UPPER || this == LOWER;
+  }
+
+  /**
+   * 按身体状况换成安全的训练类型：膝关节需要保护或腰椎敏感时，高冲击训练改为护膝有氧，其余类型不变.
+   *
+   * @param body 身体状况.
+   * @return 适合该用户的训练类型.
+   */
+  public WorkoutType adaptedFor(BodySnapshot body) {
+    return highImpact && body.avoidsHighImpact() ? LOW_CARDIO : this;
   }
 }

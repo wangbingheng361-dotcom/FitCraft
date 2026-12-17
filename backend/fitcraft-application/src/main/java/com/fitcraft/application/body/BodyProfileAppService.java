@@ -6,12 +6,14 @@ import com.fitcraft.domain.body.BodyProfile;
 import com.fitcraft.domain.body.BodyProfileRepository;
 import com.fitcraft.domain.body.BodySnapshot;
 import com.fitcraft.domain.body.FitnessCondition;
+import com.fitcraft.domain.body.Injury;
 import com.fitcraft.domain.body.MetabolismCalculator;
 import com.fitcraft.domain.body.PersonalInfo;
 import com.fitcraft.domain.shared.BusinessException;
 import java.time.Clock;
 import java.time.Year;
 import java.util.Optional;
+import java.util.Set;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -97,6 +99,19 @@ public class BodyProfileAppService {
   public BodySnapshot loadSnapshot(Long userId) {
     BodyProfile profile = loadProfile(userId);
     return new BodySnapshot(profile, metabolismCalculator.calculate(profile, Year.now(clock)));
+  }
+
+  /**
+   * 查询当前用户勾选的伤病，供训练课按通用安全做法替换动作；尚未建档时视为没有伤病.
+   *
+   * @param userId 当前用户 id.
+   * @return 伤病集合.
+   */
+  public Set<Injury> findInjuries(Long userId) {
+    return bodyProfileRepository
+        .findByUserId(userId)
+        .map(profile -> profile.getCondition().injuries())
+        .orElse(Set.of());
   }
 
   /**

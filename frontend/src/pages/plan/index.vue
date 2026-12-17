@@ -14,6 +14,7 @@ import {
   getWeekMenu,
   listPlanTemplates,
 } from '@/api/plan'
+import { listWorkoutRoutines } from '@/api/training'
 import type {
   ActivePlanVo,
   CustomPlanCmd,
@@ -26,6 +27,7 @@ import type {
   PlanSettingsVo,
   PlanTemplateVo,
   PrepGroupVo,
+  WorkoutRoutineVo,
   WorkoutType,
 } from '@/api/types'
 import {
@@ -89,6 +91,7 @@ const weekMenu = ref<DayMenuVo[]>([])
 const prepList = ref<PrepGroupVo[]>([])
 const selectedDay = ref(0)
 const templates = ref<PlanTemplateVo[]>([])
+const routines = ref<WorkoutRoutineVo[]>([])
 
 const form = reactive<CustomForm>({
   goal: 'FAT_LOSS',
@@ -104,6 +107,11 @@ const checkResult = ref<PlanCheckVo | null>(null)
 const checkedSnapshot = ref('')
 
 const selectedMenu = computed(() => weekMenu.value[selectedDay.value] ?? null)
+const selectedRoutine = computed(
+  () =>
+    routines.value.find((routine) => routine.workout.type === selectedMenu.value?.workout.type) ??
+    null,
+)
 const emptyMealText = computed(() =>
   activePlan.value?.settings.dietStrategy === 'FASTING_16_8' ? '断食窗口外' : '本餐不安排',
 )
@@ -122,7 +130,12 @@ onShow(() => {
 async function loadAll(): Promise<void> {
   loading.value = true
   try {
-    templates.value = await listPlanTemplates()
+    const [templateList, routineList] = await Promise.all([
+      listPlanTemplates(),
+      listWorkoutRoutines(),
+    ])
+    templates.value = templateList
+    routines.value = routineList
     await loadActive()
     if (!formTouched.value) {
       fillForm(activePlan.value?.settings ?? templates.value[0]?.settings)
@@ -411,6 +424,15 @@ function signed(value: number): string {
           <text v-if="selectedMenu.workout.durationMinutes > 0" class="card-desc">
             约 {{ selectedMenu.workout.durationMinutes }} 分钟 · 消耗约 {{ selectedMenu.workout.energyKcal }} kcal
           </text>
+          <view v-if="selectedRoutine" class="routine">
+            <view v-for="(exercise, index) in selectedRoutine.exercises" :key="exercise.name" class="routine-item">
+              <text>
+                {{ index + 1 }}. {{ exercise.name }}
+                <text v-if="exercise.replacedName" class="routine-replaced">（已替换）</text>
+              </text>
+              <text class="routine-dose">{{ exercise.sets }} 组 × {{ exercise.reps }}</text>
+            </view>
+          </view>
           <view class="kcal-line">
             <text>目标 {{ selectedMenu.targetKcal }} kcal</text>
             <text>餐单合计 {{ selectedMenu.plannedKcal }} kcal</text>
@@ -745,6 +767,28 @@ function signed(value: number): string {
   justify-content: space-between;
   align-items: center;
   gap: 16rpx;
+}
+
+.routine {
+  margin-top: 12rpx;
+}
+
+.routine-item {
+  display: flex;
+  justify-content: space-between;
+  padding: 6rpx 0;
+  font-size: 24rpx;
+  color: var(--ink-2);
+}
+
+.routine-replaced {
+  color: var(--amber);
+}
+
+.routine-dose {
+  flex-shrink: 0;
+  margin-left: 16rpx;
+  color: var(--ink-3);
 }
 
 .kcal-line {

@@ -1,5 +1,6 @@
 package com.fitcraft.application.plan;
 
+import com.fitcraft.application.training.WorkoutVo;
 import com.fitcraft.domain.plan.DietStrategy;
 import java.time.DayOfWeek;
 import java.util.List;

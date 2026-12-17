@@ -91,6 +91,12 @@ function toggleInjury(injury: Injury): void {
     : [...form.injuries, injury]
 }
 
+/** 表单里的伤病与已保存的不同：提示保存后才会调整训练. */
+const injuriesChanged = computed(() => {
+  const saved = body.profile?.injuries ?? []
+  return saved.length !== form.injuries.length || form.injuries.some((i) => !saved.includes(i))
+})
+
 function optionalNumber(value: string): number | null {
   return value.trim() === '' ? null : Number(value)
 }
@@ -133,8 +139,15 @@ async function submit(): Promise<void> {
   }
   saving.value = true
   try {
+    const changed = injuriesChanged.value
     await body.save(cmd)
-    uni.showToast({ title: '已保存', icon: 'success' })
+    const notice = body.profile?.injuryNotice
+    if (changed && notice) {
+      // 新勾选或改动伤病后，说明系统做了哪些调整、系统的局限，并建议就医或寻求专业指导
+      uni.showModal({ title: '训练安全提示', content: notice, showCancel: false, confirmText: '我知道了' })
+    } else {
+      uni.showToast({ title: '已保存', icon: 'success' })
+    }
   } catch (error) {
     showError(error)
   } finally {
@@ -239,6 +252,10 @@ onShow(async () => {
           {{ option.label }}
         </view>
       </view>
+      <view v-if="form.injuries.length" class="injury-notice">
+        <template v-if="injuriesChanged">保存后，系统会按通用健身安全做法替换相关训练动作，并给出安全提示。</template>
+        <template v-else>{{ body.profile?.injuryNotice }}</template>
+      </view>
     </view>
 
     <button class="btn btn-primary btn-block submit" :disabled="saving" @tap="submit">
@@ -248,6 +265,16 @@ onShow(async () => {
 </template>
 
 <style scoped>
+.injury-notice {
+  margin-top: 20rpx;
+  padding: 18rpx 20rpx;
+  border-radius: var(--r-md);
+  background: var(--amber-soft);
+  font-size: 23rpx;
+  line-height: 1.6;
+  color: var(--amber);
+}
+
 .summary {
   display: flex;
   justify-content: space-between;

@@ -53,6 +53,19 @@ final class PlanFixtures {
   }
 
   /**
+   * 林晚的数据加上腰椎敏感，用于验证腰椎保护.
+   *
+   * @return 身体状况.
+   */
+  static BodySnapshot linWanWithLumbar() {
+    return snapshot(
+        info(Gender.FEMALE, 1999, "164"),
+        "61.2",
+        "55.0",
+        new FitnessCondition(ActivityLevel.LIGHT, Set.of(Injury.LUMBAR)));
+  }
+
+  /**
    * 陈浩：32 岁男性、176cm、91.5kg、目标 78kg、膝盖不适；BMI 29.5 大基数，TDEE 2558，安全底线 1860.
    *
    * @return 身体状况.

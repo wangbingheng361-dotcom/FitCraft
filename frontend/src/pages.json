@@ -15,6 +15,10 @@
     {
       "path": "pages/body/index",
       "style": { "navigationBarTitleText": "身体" }
+    },
+    {
+      "path": "pages/workout/index",
+      "style": { "navigationBarTitleText": "训练跟练" }
     }
   ],
   "globalStyle": {

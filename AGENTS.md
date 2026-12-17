@@ -135,7 +135,7 @@ Controller（@Valid Cmd、@CurrentUser userId）
 | 2xxx | 身份与登录 identity | `IdentityErrorCode` |
 | 3xxx | 身体档案 body | `BodyErrorCode`（3001 未建档：前端引导去建档） |
 | 4xxx | 饮食营养 nutrition | 待建 |
-| 5xxx | 训练 training | 待建 |
+| 5xxx | 训练 training | `TrainingErrorCode`（5001 训练课程不存在） |
 | 6xxx | 减脂方案 plan | `PlanErrorCode`（6002 未通过安全把关：提示语列出全部红色拦截项；6003 未启用方案：前端引导去选方案） |
 
 - 提示语面向用户，用中文写清楚原因和可以怎么改（如“体重(kg)须在 30~250 之间，当前为 20”）；不包含内部 id、表名、堆栈。
@@ -250,7 +250,7 @@ mvn verify           # 编译 + Spotless 检查 + Checkstyle + 单元测试 + �
 | identity 身份 | — |
 | body 身体档案 | `calcBaseMetabolism`、`generateBodyReport`、体重记录 |
 | nutrition 饮食 | `FOOD_DB`、`calcItemMacros`、`evaluateDiet`、`findSmartSwaps`、`calcCheatMealRescue`、`EATING_OUT_GUIDE`、`MEAL_INSPIRATIONS` |
-| training 训练 | `WORKOUT_LIBRARY`，按伤病替换动作 |
+| training 训练 | `WORKOUT_LIBRARY`，按伤病替换动作（原型只有膝关节规则；腰椎等其余替代动作按通用健身安全做法补充，必须附带系统局限与就医建议） |
 | plan 减脂方案 | `DIET_STRATEGIES`、`BUILTIN_PLANS`、`calcDayTargets`、`validateCustomPlan`（9 项检查）、`buildWeekMealsForPlan`、`calcWeeklyPrepSummary` |
 
 新增一个上下文的落地顺序：领域模型与领域测试 → 仓储接口 → 迁移脚本 → Row / Mapper / RowConverter / RepositoryImpl → Cmd / Vo / Assembler / AppService 与测试 → Controller → 错误码 → 前端 `types.ts`、接口函数与页面 → `mvn verify` 与 `npm run type-check`。

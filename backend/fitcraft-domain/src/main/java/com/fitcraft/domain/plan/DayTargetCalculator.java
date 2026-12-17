@@ -7,14 +7,15 @@ import com.fitcraft.domain.nutrition.MealSlot;
 import com.fitcraft.domain.training.WorkoutType;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 
 /**
  * 每日目标计算领域服务：由身体状况、方案参数与当日条件算出当天的热量、三大营养素与四餐预算.
  *
- * <p>口径与原型 {@code engine.js#calcDayTargets} 一致，唯一差异：疲惫或生理期改做拉伸时，完成训练只计拉伸的消耗（原型仍按排期的训练计算）.
- * 无状态纯计算，由启动模块注册为单例 Bean.
+ * <p>口径与原型 {@code engine.js#calcDayTargets} 一致，两处差异：疲惫或生理期改做拉伸时，完成训练只计拉伸的消耗（原型仍按排期的训练计算）；
+ * 膝关节需要保护或腰椎敏感时当天的高冲击训练改为护膝有氧并按护膝有氧计消耗（原型只在方案把关时拦截膝关节风险，执行中不替换，也没有腰椎规则）. 无状态纯计算，由启动模块注册为单例 Bean.
  *
  * @author wbh.
  * @since 2026/12/16 22:08:30.
@@ -57,6 +58,12 @@ public final class DayTargetCalculator {
   /** BMI 偏瘦时取消缺口的说明. */
   private static final String UNDERWEIGHT_NOTE = "BMI 偏低，系统护栏已取消热量缺口。";
 
+  /** 膝关节保护替换训练时的说明. */
+  private static final String KNEE_SWAP_NOTE = "膝关节保护：今日高冲击训练已替换为护膝有氧，全程零跳跃。";
+
+  /** 腰椎保护替换训练时的说明. */
+  private static final String LUMBAR_SWAP_NOTE = "腰椎保护：今日高冲击训练已替换为护膝有氧，避免跳跃落地冲击腰椎。";
+
   /**
    * 计算某一天的练与吃目标.
    *
@@ -76,7 +83,7 @@ public final class DayTargetCalculator {
         capByReadiness(settings.deficitKcal() + rule.deficitDeltaKcal(), readiness);
     boolean underweightGuard = metrics.bmiLevel() == BmiLevel.UNDERWEIGHT && readinessDeficit > 0;
     int dayDeficit = underweightGuard ? 0 : readinessDeficit;
-    WorkoutType recommended = readiness.needsRecovery() ? WorkoutType.STRETCH : scheduled;
+    WorkoutType recommended = recommendWorkout(scheduled, readiness, body);
     int extraBurn = condition.workoutDone() ? recommended.getEnergyKcal() : 0;
     int targetKcal =
         Math.max(
@@ -113,9 +120,46 @@ public final class DayTargetCalculator {
         .carbsG(carbs)
         .fatG(fat)
         .fiberG(fiberTarget(body))
-        .adjustmentNote(underweightGuard ? UNDERWEIGHT_NOTE : readiness.getNote())
+        .adjustmentNote(adjustmentNote(underweightGuard, readiness, recommended != scheduled, body))
         .mealBudgets(mealBudgets(targetKcal))
         .build();
+  }
+
+  /**
+   * 选出当天建议执行的训练：疲惫或生理期改做拉伸，否则按身体状况替换不安全的高冲击训练.
+   *
+   * @param scheduled 方案排期的训练.
+   * @param readiness 当日状态.
+   * @param body 身体状况.
+   * @return 建议执行的训练.
+   */
+  private static WorkoutType recommendWorkout(
+      WorkoutType scheduled, Readiness readiness, BodySnapshot body) {
+    return readiness.needsRecovery() ? WorkoutType.STRETCH : scheduled.adaptedFor(body);
+  }
+
+  /**
+   * 汇总当天的调整说明：偏瘦护栏、状态降档、膝关节或腰椎保护各自生效时依次列出.
+   *
+   * @param underweightGuard 是否因偏瘦取消了缺口.
+   * @param readiness 当日状态.
+   * @param workoutSwapped 建议训练是否与排期不同.
+   * @param body 身体状况，用于区分膝关节保护与腰椎保护.
+   * @return 调整说明；没有调整时为 null.
+   */
+  private static String adjustmentNote(
+      boolean underweightGuard, Readiness readiness, boolean workoutSwapped, BodySnapshot body) {
+    List<String> notes = new ArrayList<>();
+    if (underweightGuard) {
+      notes.add(UNDERWEIGHT_NOTE);
+    }
+    if (readiness.getNote() != null) {
+      notes.add(readiness.getNote());
+    }
+    if (!readiness.needsRecovery() && workoutSwapped) {
+      notes.add(body.hasKneeRisk() ? KNEE_SWAP_NOTE : LUMBAR_SWAP_NOTE);
+    }
+    return notes.isEmpty() ? null : String.join("", notes);
   }
 
   /**

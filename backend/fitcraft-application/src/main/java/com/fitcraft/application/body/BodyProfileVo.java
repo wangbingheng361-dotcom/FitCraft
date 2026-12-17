@@ -20,6 +20,7 @@ import java.util.Set;
  * @param targetWeightKg 目标体重，单位 kg.
  * @param activityLevel 日常活动水平.
  * @param injuries 伤病与敏感部位.
+ * @param injuryNotice 伤病安全提示：系统按通用做法做的训练调整、系统局限与就医建议；无伤病时为 null.
  * @author wbh.
  * @since 2026/12/15 05:38:52.
  */
@@ -34,4 +35,5 @@ public record BodyProfileVo(
     BigDecimal startWeightKg,
     BigDecimal targetWeightKg,
     ActivityLevel activityLevel,
-    Set<Injury> injuries) {}
+    Set<Injury> injuries,
+    String injuryNotice) {}

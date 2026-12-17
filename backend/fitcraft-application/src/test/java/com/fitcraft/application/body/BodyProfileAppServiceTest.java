@@ -67,6 +67,17 @@ class BodyProfileAppServiceTest {
     assertThat(vo.injuries()).containsExactly(Injury.KNEE);
   }
 
+  /** 勾选膝盖不适后保存：返回系统的通用安全调整与就医建议. */
+  @Test
+  void saveProfile_withKnee_returnsInjuryNotice() {
+    when(bodyProfileRepository.findByUserId(USER_ID)).thenReturn(Optional.empty());
+    when(bodyProfileRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
+
+    BodyProfileVo vo = service.saveProfile(USER_ID, cmd("61.2"));
+
+    assertThat(vo.injuryNotice()).contains("膝盖不适", "线下就医", "康复师");
+  }
+
   /** 已建档时修改档案，建档体重不变. */
   @Test
   void saveProfile_existingProfile_updatesKeepingStartWeight() {

@@ -3,7 +3,6 @@ package com.fitcraft.domain.plan;
 import com.fitcraft.domain.body.BmiLevel;
 import com.fitcraft.domain.body.BodyMetrics;
 import com.fitcraft.domain.body.BodySnapshot;
-import com.fitcraft.domain.body.Injury;
 import com.fitcraft.domain.training.WorkoutType;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -326,8 +325,7 @@ public final class PlanSafetyChecker {
    * @param draft 结果草稿.
    */
   private static void checkKneeImpact(PlanSettings settings, BodySnapshot body, Draft draft) {
-    boolean kneeRisk = body.has(Injury.KNEE) || body.metrics().bmiLevel() == BmiLevel.OBESE;
-    if (!kneeRisk || !settings.schedule().hasHighImpact()) {
+    if (!body.hasKneeRisk() || !settings.schedule().hasHighImpact()) {
       return;
     }
     draft.add(
@@ -336,7 +334,7 @@ public final class PlanSafetyChecker {
         PENALTY_KNEE_IMPACT,
         "膝盖保护拦截：禁止高冲击 HIIT 跳跃",
         "检测到膝盖不适或大基数，建议替换为「护膝有氧」");
-    draft.schedule.replaceAll(day -> day.isHighImpact() ? WorkoutType.LOW_CARDIO : day);
+    draft.schedule.replaceAll(day -> day.adaptedFor(body));
   }
 
   /**

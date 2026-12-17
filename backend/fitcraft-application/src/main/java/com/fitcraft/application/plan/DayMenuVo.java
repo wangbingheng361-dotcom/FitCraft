@@ -1,5 +1,6 @@
 package com.fitcraft.application.plan;
 
+import com.fitcraft.application.training.WorkoutVo;
 import java.time.DayOfWeek;
 import java.util.List;
 
@@ -7,7 +8,7 @@ import java.util.List;
  * 一周执行日历里一天的视图：当天训练、饮食目标与四餐.
  *
  * @param dayOfWeek 星期几.
- * @param workout 当天排期的训练.
+ * @param workout 当天建议执行的训练：膝关节需要保护时高冲击训练已替换为护膝有氧.
  * @param trainingDay 是否为训练日.
  * @param dietTag 当日饮食模式标签.
  * @param targetKcal 当日目标热量，单位 kcal.

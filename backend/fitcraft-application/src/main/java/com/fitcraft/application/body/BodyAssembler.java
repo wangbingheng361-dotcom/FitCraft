@@ -4,6 +4,7 @@ import com.fitcraft.domain.body.BodyMeasurement;
 import com.fitcraft.domain.body.BodyMetrics;
 import com.fitcraft.domain.body.BodyProfile;
 import com.fitcraft.domain.body.FitnessCondition;
+import com.fitcraft.domain.body.Injury;
 import org.mapstruct.Mapper;
 import org.mapstruct.Mapping;
 
@@ -15,7 +16,7 @@ import org.mapstruct.Mapping;
  * @author wbh.
  * @since 2026/12/15 05:38:52.
  */
-@Mapper
+@Mapper(imports = Injury.class)
 public interface BodyAssembler {
 
   /**
@@ -49,6 +50,9 @@ public interface BodyAssembler {
   @Mapping(target = "hipCm", source = "measurement.hipCm")
   @Mapping(target = "activityLevel", source = "condition.activityLevel")
   @Mapping(target = "injuries", source = "condition.injuries")
+  @Mapping(
+      target = "injuryNotice",
+      expression = "java(Injury.trainingNotice(profile.getCondition().injuries()))")
   BodyProfileVo toVo(BodyProfile profile);
 
   /**

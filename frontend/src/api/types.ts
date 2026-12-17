@@ -88,6 +88,8 @@ export interface BodyProfileVo {
   targetWeightKg: number
   activityLevel: ActivityLevel
   injuries: Injury[]
+  /** 伤病安全提示：系统按通用做法做的训练调整、系统局限与就医建议；无伤病时为 null. */
+  injuryNotice: string | null
 }
 
 /** GET /api/v1/body/metrics 返回. */
@@ -298,6 +300,7 @@ export interface MealVo {
 /** GET /api/v1/plan/active/week-menu 列表项（周一到周日）. */
 export interface DayMenuVo {
   dayOfWeek: DayOfWeek
+  /** 当天建议执行的训练：膝关节需要保护时高冲击训练已替换为护膝有氧. */
   workout: WorkoutVo
   trainingDay: boolean
   dietTag: string
@@ -318,4 +321,29 @@ export interface PrepGroupVo {
   category: FoodCategory
   categoryLabel: string
   items: PrepItemVo[]
+}
+
+/** 训练课里的一个动作. */
+export interface ExerciseVo {
+  name: string
+  sets: number
+  /** 每组次数或时长（展示文本），如“12次”“30秒/侧”. */
+  reps: string
+  /** 组间休息秒数，0 表示不休息. */
+  restSeconds: number
+  muscle: string
+  /** 因伤病被替换的原动作名称；未替换时为 null. */
+  replacedName: string | null
+  /** 替换原因（伤病名称），如“腰椎敏感”；未替换时为 null. */
+  replacedForLabel: string | null
+}
+
+/** GET /api/v1/training/routines 列表项与 /routines/{type} 返回，按当前用户的伤病调整. */
+export interface WorkoutRoutineVo {
+  workout: WorkoutVo
+  totalSets: number
+  /** 已按当前用户的伤病替换为通用安全的替代动作. */
+  exercises: ExerciseVo[]
+  /** 伤病安全提示；用户没有伤病时为 null. */
+  safetyNotice: string | null
 }

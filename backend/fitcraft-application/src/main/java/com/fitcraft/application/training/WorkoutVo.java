@@ -1,9 +1,9 @@
-package com.fitcraft.application.plan;
+package com.fitcraft.application.training;
 
 import com.fitcraft.domain.training.WorkoutType;
 
 /**
- * 训练类型视图.
+ * 训练类型视图，方案的每日目标、一周日历与训练课共用.
  *
  * @param type 训练类型.
  * @param label 中文名称.
@@ -22,4 +22,22 @@ public record WorkoutVo(
     int durationMinutes,
     int energyKcal,
     boolean highImpact,
-    String focus) {}
+    String focus) {
+
+  /**
+   * 搬运训练类型枚举的展示属性.
+   *
+   * @param type 训练类型.
+   * @return 训练类型视图.
+   */
+  public static WorkoutVo of(WorkoutType type) {
+    return new WorkoutVo(
+        type,
+        type.getLabel(),
+        type.getShortLabel(),
+        type.getDurationMinutes(),
+        type.getEnergyKcal(),
+        type.isHighImpact(),
+        type.getFocus());
+  }
+}

@@ -205,4 +205,71 @@ class DayTargetCalculatorTest {
             tuple(MealSlot.DINNER, 399),
             tuple(MealSlot.SNACK, 159));
   }
+
+  /** 陈浩膝盖不适，排期周二 HIIT：当天改为护膝有氧，饮食仍按训练日，并说明替换原因. */
+  @Test
+  void calculate_kneeRiskOnHiitDay_swapsToLowCardio() {
+    DayTargets targets =
+        calculator.calculate(
+            PlanFixtures.chenHao(),
+            PlanFixtures.office30(),
+            DayCondition.planned(DayOfWeek.TUESDAY));
+
+    assertThat(targets.scheduledWorkout()).isEqualTo(WorkoutType.HIIT);
+    assertThat(targets.recommendedWorkout()).isEqualTo(WorkoutType.LOW_CARDIO);
+    assertThat(targets.trainingDay()).isTrue();
+    assertThat(targets.adjustmentNote()).contains("护膝有氧");
+  }
+
+  /** 陈浩完成替换后的护膝有氧：按护膝有氧 235 kcal 计入消耗，目标 2558 − 350 + 106 = 2314. */
+  @Test
+  void calculate_kneeRiskWorkoutDone_creditsLowCardioBurn() {
+    DayTargets targets =
+        calculator.calculate(
+            PlanFixtures.chenHao(),
+            PlanFixtures.office30(),
+            new DayCondition(DayOfWeek.TUESDAY, Readiness.NORMAL, true));
+
+    assertThat(targets.extraBurnKcal()).isEqualTo(235);
+    assertThat(targets.targetKcal()).isEqualTo(2314);
+  }
+
+  /** 陈浩在 HIIT 日疲惫：改做拉伸，只提示疲惫恢复，不再提示膝关节替换. */
+  @Test
+  void calculate_kneeRiskAndTired_prefersStretchWithReadinessNote() {
+    DayTargets targets =
+        calculator.calculate(
+            PlanFixtures.chenHao(),
+            PlanFixtures.office30(),
+            new DayCondition(DayOfWeek.TUESDAY, Readiness.TIRED, false));
+
+    assertThat(targets.recommendedWorkout()).isEqualTo(WorkoutType.STRETCH);
+    assertThat(targets.adjustmentNote()).isEqualTo(Readiness.TIRED.getNote());
+  }
+
+  /** 林晚没有膝关节风险：HIIT 照常执行，没有调整说明. */
+  @Test
+  void calculate_noKneeRiskOnHiitDay_keepsHiit() {
+    DayTargets targets =
+        calculator.calculate(
+            PlanFixtures.linWan(),
+            PlanFixtures.office30(),
+            DayCondition.planned(DayOfWeek.TUESDAY));
+
+    assertThat(targets.recommendedWorkout()).isEqualTo(WorkoutType.HIIT);
+    assertThat(targets.adjustmentNote()).isNull();
+  }
+
+  /** 林晚腰椎敏感，排期周二 HIIT：改为护膝有氧，说明写腰椎保护而不是膝关节保护. */
+  @Test
+  void calculate_lumbarOnHiitDay_swapsToLowCardioWithLumbarNote() {
+    DayTargets targets =
+        calculator.calculate(
+            PlanFixtures.linWanWithLumbar(),
+            PlanFixtures.office30(),
+            DayCondition.planned(DayOfWeek.TUESDAY));
+
+    assertThat(targets.recommendedWorkout()).isEqualTo(WorkoutType.LOW_CARDIO);
+    assertThat(targets.adjustmentNote()).startsWith("腰椎保护");
+  }
 }

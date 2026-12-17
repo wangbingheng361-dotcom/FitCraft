@@ -4,7 +4,8 @@ import { onShow } from '@dcloudio/uni-app'
 import { BodyErrorCode } from '@/api/body'
 import { ApiError } from '@/api/http'
 import { getToday, updateTodayStatus } from '@/api/plan'
-import type { Readiness, TodayVo } from '@/api/types'
+import { getWorkoutRoutine } from '@/api/training'
+import type { Readiness, TodayVo, WorkoutRoutineVo } from '@/api/types'
 import { READINESS_OPTIONS, WEEKDAY_LABELS } from '@/constants/labels'
 import { useBodyStore } from '@/stores/body'
 import { showError } from '@/utils/feedback'
@@ -15,7 +16,11 @@ import { showError } from '@/utils/feedback'
  */
 
 const body = useBodyStore()
+/** 今日卡片里预览的动作数. */
+const PREVIEW_EXERCISES = 3
+
 const today = ref<TodayVo | null>(null)
+const routine = ref<WorkoutRoutineVo | null>(null)
 const loading = ref(false)
 const saving = ref(false)
 
@@ -41,6 +46,14 @@ const hasWorkout = computed(
   () => targets.value !== null && targets.value.recommendedWorkout.type !== 'REST',
 )
 
+const previewExercises = computed(() => routine.value?.exercises.slice(0, PREVIEW_EXERCISES) ?? [])
+const replacedCount = computed(
+  () => routine.value?.exercises.filter((exercise) => exercise.replacedName).length ?? 0,
+)
+const moreExercises = computed(() =>
+  Math.max(0, (routine.value?.exercises.length ?? 0) - PREVIEW_EXERCISES),
+)
+
 onShow(() => {
   load()
 })
@@ -54,6 +67,7 @@ async function load(): Promise<void> {
       return
     }
     today.value = await getToday()
+    await loadRoutine(true)
   } catch (error) {
     if (error instanceof ApiError && error.code === BodyErrorCode.PROFILE_NOT_FOUND) {
       today.value = null
@@ -65,6 +79,18 @@ async function load(): Promise<void> {
   }
 }
 
+/**
+ * 拉取建议训练的训练课。进入页面时总是重新拉取（档案里的伤病可能改过，动作替换随之变化）；
+ * 切换今日状态时只在建议训练变了（如疲惫后改成拉伸）才拉取.
+ */
+async function loadRoutine(force = false): Promise<void> {
+  const type = today.value?.targets.recommendedWorkout.type
+  if (!type || (!force && routine.value?.workout.type === type)) {
+    return
+  }
+  routine.value = await getWorkoutRoutine(type)
+}
+
 async function saveStatus(readiness: Readiness, workoutDone: boolean): Promise<void> {
   if (saving.value) {
     return
@@ -72,6 +98,7 @@ async function saveStatus(readiness: Readiness, workoutDone: boolean): Promise<v
   saving.value = true
   try {
     today.value = await updateTodayStatus({ readiness, workoutDone })
+    await loadRoutine()
   } catch (error) {
     showError(error)
   } finally {
@@ -93,6 +120,10 @@ function toggleWorkoutDone(): void {
 
 function goBody(): void {
   uni.switchTab({ url: '/pages/body/index' })
+}
+
+function goWorkout(): void {
+  uni.navigateTo({ url: '/pages/workout/index' })
 }
 
 function goPlan(): void {
@@ -179,20 +210,36 @@ function goPlan(): void {
           <text v-if="workoutChanged" class="tag tag-amber">原计划 {{ targets.scheduledWorkout.label }}</text>
         </view>
         <text class="card-desc">{{ targets.recommendedWorkout.focus }}</text>
-        <template v-if="hasWorkout">
-          <text class="card-desc">
-            约 {{ targets.recommendedWorkout.durationMinutes }} 分钟 · 消耗约
-            {{ targets.recommendedWorkout.energyKcal }} kcal
+        <text v-if="hasWorkout" class="card-desc">
+          约 {{ targets.recommendedWorkout.durationMinutes }} 分钟 · 消耗约
+          {{ targets.recommendedWorkout.energyKcal }} kcal · {{ routine?.exercises.length ?? 0 }} 个动作
+        </text>
+        <view v-if="previewExercises.length" class="preview">
+          <view v-for="(exercise, index) in previewExercises" :key="exercise.name" class="preview-item">
+            <text>
+              {{ index + 1 }}. {{ exercise.name }}
+              <text v-if="exercise.replacedName" class="replaced-mark">（已替换）</text>
+            </text>
+            <text class="preview-dose">{{ exercise.sets }} 组 × {{ exercise.reps }}</text>
+          </view>
+          <text v-if="moreExercises > 0" class="preview-more">另有 {{ moreExercises }} 个动作…</text>
+          <text v-if="routine?.safetyNotice" class="preview-safety">
+            {{ replacedCount > 0 ? `已按你的伤病情况替换 ${replacedCount} 个动作` : '已按你的伤病情况调整训练' }}，开始跟练前请阅读安全提示
           </text>
+        </view>
+        <view class="btn-row done-btn">
+          <button v-if="hasWorkout" class="btn btn-primary" @tap="goWorkout">
+            {{ today.workoutDone ? '再次跟练' : '开始跟练' }}
+          </button>
           <button
-            class="btn btn-block done-btn"
-            :class="today.workoutDone ? 'btn-soft' : 'btn-primary'"
+            class="btn btn-soft"
             :disabled="saving"
             @tap="toggleWorkoutDone"
           >
-            {{ today.workoutDone ? '已完成 · 点击撤销' : '完成训练打卡' }}
+            <template v-if="hasWorkout">{{ today.workoutDone ? '已打卡 · 撤销' : '直接打卡' }}</template>
+            <template v-else>{{ today.workoutDone ? '步数已达标 · 撤销' : '标记今日步数达标' }}</template>
           </button>
-        </template>
+        </view>
       </view>
 
       <view class="sec-bar">四餐热量预算</view>
@@ -350,6 +397,46 @@ function goPlan(): void {
 
 .done-btn {
   margin-top: 20rpx;
+}
+
+.btn-row {
+  display: flex;
+  gap: 20rpx;
+}
+
+.btn-row .btn {
+  flex: 1;
+}
+
+.preview {
+  margin-top: 14rpx;
+  padding-top: 10rpx;
+  border-top: 1px solid var(--line);
+}
+
+.preview-item {
+  display: flex;
+  justify-content: space-between;
+  padding: 8rpx 0;
+  font-size: 25rpx;
+  color: var(--ink-2);
+}
+
+.replaced-mark,
+.preview-safety {
+  color: var(--amber);
+}
+
+.preview-safety {
+  display: block;
+  margin-top: 8rpx;
+  font-size: 22rpx;
+}
+
+.preview-dose,
+.preview-more {
+  font-size: 23rpx;
+  color: var(--ink-3);
 }
 
 .budgets {
