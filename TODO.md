@@ -19,7 +19,7 @@
 - [ ] 在微信开发者工具里跑通 `mp-weixin`：底部导航、接口请求、食材图片、表单选择器、方案页（分段切换、排期选择器、确认弹窗）、今日页打卡与饮水、训练跟练页、保存档案后的训练安全提示弹窗、饮食页（周历横滑、底部弹层与遮罩、搜索输入框、对冲滑块 `slider`、恢复确认弹窗），记录与 H5 的差异
 - [ ] 接入真实微信登录：`manifest.json` 填 AppID，后端通过环境变量注入 AppID / AppSecret，确认非 dev 环境的登录桩是关闭的
 - [ ] 持续集成：提交和合并请求时执行 `mvn verify` 与 `npm run type-check`（平台待定）
-- [ ] 集成测试：用 Testcontainers 启动 MySQL 和 Redis，覆盖 Flyway 迁移、各仓储读写、会话 TTL，并在 AGENTS.md §12 补充运行方式
+- [ ] 集成测试：用 Testcontainers 启动 MySQL，覆盖 Flyway 迁移、各仓储读写、会话过期与吊销，并在 AGENTS.md §12 补充运行方式
 - [ ] 前端规范机检：ESLint + Prettier（目前只有 `vue-tsc` 类型检查）
 - [ ] 前端单元测试基建（Vitest）：先覆盖 `api/http.ts` 的自动登录与 401 重试、各 store
 
@@ -118,8 +118,9 @@
 
 - [ ] npm 新版默认跳过安装脚本（esbuild、vue-demi、core-js、core-js-pure）：目前构建正常，确认后用 `npm install-scripts approve` 显式放行，或在 AGENTS.md 记录为不需要
 - [ ] Flyway 提示本机 MySQL 26.10 高于其验证过的版本（9.4）：确定生产 MySQL 版本后复核
-- [ ] Lettuce 在 macOS 上提示缺少 `netty-resolver-dns-native-macos`：只影响本机 DNS 解析，评估是否在 dev 环境引入
+- [x] Lettuce 在 macOS 上提示缺少 `netty-resolver-dns-native-macos`：会话改存 MySQL 后已去掉 Redis 依赖，不再出现
 - [ ] 会话 7 天固定过期、不续期：小程序端靠 401 自动重新登录，评估是否需要滑动续期
+- [ ] 过期会话只在该用户再次登录时清理，长期不再登录的用户会在 `user_session` 留下过期行：数据量上来后加定时清理
 - [ ] `dev` profile 把 `com.fitcraft` 设为 debug，MyBatis 会打印 SQL 参数，登录查询里带 openId（dev 桩的假 openId）：与“日志不记录 openId 全文”冲突，评估是否把 Mapper 日志降到 info
 - [ ] 迁移 V14 给已有档案补体重记录时，建档与最后修改在同一天的只补一条当前测量（建档体重仍保留在档案的 `start_weight_kg`）
 
@@ -127,6 +128,7 @@
 
 - [x] 后端 DDD 五模块骨架：MyBatis-Flex、Flyway、Redis、MapStruct；Spotless、Checkstyle、ArchUnit 在构建中强制执行
 - [x] identity：微信登录（dev 登录桩）、Redis 会话、登出
+- [x] identity：会话由 Redis 改存 MySQL `user_session`（V15），后端不再依赖 Redis，微信云托管无需购买 Redis
 - [x] body：身体档案保存与读取；BMI、BMR、TDEE、安全热量下限、理想体重、腰臀比、饮水目标（原型 `calcBaseMetabolism`）
 - [x] nutrition：食材库 35 种（`FOOD_DB`）按分类查询，带推荐单份营养；用户自定义食材只有本人可见
 - [x] 前端 uni-app 骨架：四个 Tab、请求封装（自动登录、401 重试）、设计令牌与底部导航图标

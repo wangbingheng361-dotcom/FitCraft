@@ -19,13 +19,6 @@ spring:
   flyway:
     enabled: true
     locations: classpath:db/migration
-  data:
-    redis:
-      host: ${FITCRAFT_REDIS_HOST}
-      port: ${FITCRAFT_REDIS_PORT:6379}
-      password: ${FITCRAFT_REDIS_PASSWORD:}
-      database: ${FITCRAFT_REDIS_DATABASE:0}
-      timeout: 2s
 
 mybatis-flex:
   global-config:

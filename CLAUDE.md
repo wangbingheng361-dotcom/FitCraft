@@ -19,7 +19,7 @@
 - 全局 `~/.m2/settings.xml` 指向的私服在本机网络下不可达，构建时用仓库里的 `-s .mvn/central-settings.xml`（镜像 id 为 `central`，指向阿里云的 Maven Central 镜像）。不要修改全局 settings。
 - 本地仓库里的依赖都是经 id 为 `central` 的镜像下载的，换用全局 settings 时 Maven 会报 `present, but unavailable` 并拒绝使用缓存。IDEA 里要在本项目的 Maven 设置中把 User settings file 覆盖为 `backend/.mvn/central-settings.xml`，并把 `backend/pom.xml` 添加为 Maven 项目（仓库根目录没有 pom）。
 - 依赖已缓存时优先离线 `-o`；缺依赖时去掉 `-o` 在线补一次。大文件下载偶尔中断（`Premature end of Content-Length`），重试即可。
-- MySQL、Redis 通过 Homebrew services 运行在本机默认端口；MySQL `root` 无口令，Redis 无口令。`dev` profile 会自动创建 `fitcraft` 库并执行 Flyway 迁移。
+- MySQL 通过 Homebrew services 运行在本机默认端口，`root` 无口令。后端已不使用 Redis（AGENTS.md §7），本机 Redis 不必启动。`dev` profile 会自动创建 `fitcraft` 库并执行 Flyway 迁移。
 - 本机 MySQL 没有导入时区表，这是 JDBC URL 使用 `+08:00` 偏移的原因（AGENTS.md §6）。
 - Node 24、npm 10；npm 使用默认的 npmjs 源，速度较慢，安装依赖放后台运行。
 - 个人路径和本机细节只写在本节，不写进 AGENTS.md。

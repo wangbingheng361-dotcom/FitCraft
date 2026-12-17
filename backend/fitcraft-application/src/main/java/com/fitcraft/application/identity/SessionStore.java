@@ -3,7 +3,7 @@ package com.fitcraft.application.identity;
 import java.util.Optional;
 
 /**
- * 会话存储出站端口：签发、解析与吊销登录令牌，实现位于 infrastructure（Redis）.
+ * 会话存储出站端口：签发、解析与吊销登录令牌，实现位于 infrastructure（MySQL user_session 表）.
  *
  * @author wbh.
  * @since 2026/12/15 05:31:18.

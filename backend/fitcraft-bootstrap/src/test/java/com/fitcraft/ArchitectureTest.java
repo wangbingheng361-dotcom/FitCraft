@@ -44,7 +44,7 @@ class ArchitectureTest {
           .whereLayer("Bootstrap")
           .mayNotBeAccessedByAnyLayer();
 
-  /** 领域层不依赖任何框架：不引用 Spring、MyBatis、Servlet、Jackson、Redis. */
+  /** 领域层不依赖任何框架：不引用 Spring、MyBatis、Servlet、Jackson. */
   @ArchTest
   static final ArchRule DOMAIN_IS_FRAMEWORK_FREE =
       noClasses()
@@ -59,8 +59,7 @@ class ArchitectureTest {
               "jakarta.servlet..",
               "jakarta.persistence..",
               "tools.jackson..",
-              "com.fasterxml.jackson..",
-              "io.lettuce..")
+              "com.fasterxml.jackson..")
           .because("领域层只表达业务规则，框架能力经端口由外层提供");
 
   /** 应用层不感知 HTTP 与持久化技术. */
@@ -75,8 +74,7 @@ class ArchitectureTest {
               "org.springframework.web..",
               "jakarta.servlet..",
               "com.mybatisflex..",
-              "org.apache.ibatis..",
-              "org.springframework.data.redis..")
+              "org.apache.ibatis..")
           .because("应用层只编排用例，技术细节由 infrastructure 适配器实现端口");
 
   /** 接口层只能经应用服务访问领域，不得直接调用仓储. */

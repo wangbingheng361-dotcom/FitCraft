@@ -17,7 +17,7 @@
 | 框架 | Spring Boot（Spring Framework 7、Jackson 3） | 4.2.0 |
 | ORM | MyBatis-Flex（`mybatis-flex-spring-boot4-starter` + APT 生成 TableDef） | 1.11.8 |
 | 关系库 / 迁移 | MySQL + Flyway | MySQL 8.4+，Flyway 11 |
-| 缓存 / 会话 | Redis（`StringRedisTemplate`） | 7+ |
+| 会话 | MySQL `user_session` 表（不使用 Redis，见 §7） | — |
 | 对象转换 | MapStruct（+ `lombok-mapstruct-binding`） | 1.6.3 |
 | 样板代码 | Lombok（只在编译期） | Boot 托管 |
 | 接口文档 | springdoc-openapi，`/swagger-ui.html` | 3.x |
@@ -33,7 +33,7 @@
 backend/                     Maven 多模块（groupId com.fitcraft）
   fitcraft-domain/           领域层：聚合、值对象、领域服务、仓储接口、错误码（不依赖任何框架）
   fitcraft-application/      应用层：用例编排、Cmd / Query / Vo、Assembler、端口接口
-  fitcraft-infrastructure/   基础设施层：MyBatis-Flex 持久化、Redis 会话、微信网关、Flyway 迁移脚本
+  fitcraft-infrastructure/   基础设施层：MyBatis-Flex 持久化（含会话存储）、微信网关、Flyway 迁移脚本
   fitcraft-interfaces/       接口层：REST Controller、鉴权拦截器、统一响应与异常处理
   fitcraft-bootstrap/        启动装配：Spring Boot 主类、配置文件、领域服务 Bean、架构测试
   config/checkstyle/         Checkstyle 规则
@@ -51,7 +51,7 @@ interfaces ──> application ──> domain <── infrastructure
       └──────────── bootstrap 装配全部 ────────────┘
 ```
 
-- 依赖方向由 Maven 模块依赖保证，再由 `fitcraft-bootstrap` 的 `ArchitectureTest`（ArchUnit）兜底：分层依赖、领域层不依赖框架、应用层不依赖 Web/持久化/Redis、接口层不直接访问仓储、`XxxRow` 不出基础设施层、Controller 必须按 Cmd/Query 拆分且只在接口层、`XxxRepositoryImpl` 只在基础设施层。
+- 依赖方向由 Maven 模块依赖保证，再由 `fitcraft-bootstrap` 的 `ArchitectureTest`（ArchUnit）兜底：分层依赖、领域层不依赖框架、应用层不依赖 Web/持久化、接口层不直接访问仓储、`XxxRow` 不出基础设施层、Controller 必须按 Cmd/Query 拆分且只在接口层、`XxxRepositoryImpl` 只在基础设施层。
 - 新增的分层约束**写进 `ArchitectureTest`**，不要只写在文档里。
 - 包按「层 → 限界上下文」组织：`com.fitcraft.<layer>.<context>`，如 `com.fitcraft.domain.body`、`com.fitcraft.infrastructure.persistence.body`。跨上下文共享的只放 `domain.shared`。
 
@@ -102,7 +102,7 @@ Controller（@Valid Cmd、@CurrentUser userId）
 **应用层**
 - 写用例方法加 `@Transactional(rollbackFor = Exception.class)`；只读方法不加事务。
 - **事务内不做远程调用**：先完成微信 `code2session` 等外部调用，再进入事务写库（参考 `AuthAppService.loginByWeChat`）。
-- 依赖外部系统时先在本层定义端口接口，基础设施层实现；应用层不出现 HTTP、SQL、Redis 类型。
+- 依赖外部系统时先在本层定义端口接口，基础设施层实现；应用层不出现 HTTP、SQL 等技术类型。
 - 需要当前时间时注入 `java.time.Clock`。
 
 **接口层**
@@ -111,7 +111,7 @@ Controller（@Valid Cmd、@CurrentUser userId）
 - 默认所有 `/api/**` 都需要登录；匿名接口在方法上加 `@PublicApi`。
 - 当前用户只能通过 `@CurrentUser Long userId` 取得，**不得从请求体、路径或查询参数接收 userId**。
 
-**基础设施层**：持久化见 §6，Redis 见 §7，外部系统客户端设置连接与读取超时，失败时记 warn 日志并抛对应上下文的业务异常。
+**基础设施层**：持久化见 §6，会话见 §7，外部系统客户端设置连接与读取超时，失败时记 warn 日志并抛对应上下文的业务异常。
 
 ## 4. 接口契约
 
@@ -144,9 +144,9 @@ Controller（@Valid Cmd、@CurrentUser userId）
 
 ## 5. 安全
 
-- 微信 AppSecret 只通过环境变量 `FITCRAFT_WECHAT_APP_SECRET` 注入，**不写进任何提交的文件**；数据库、Redis 口令同理（`FITCRAFT_DB_*`、`FITCRAFT_REDIS_*`）。
+- 微信 AppSecret 只通过环境变量 `FITCRAFT_WECHAT_APP_SECRET` 注入，**不写进任何提交的文件**；数据库口令同理（`FITCRAFT_DB_*`）。
 - 微信返回的 `session_key` 不映射、不存储、不打印、不返回给前端。
-- 会话令牌：32 字节 `SecureRandom`，base64url；Redis 里只存令牌的 SHA-256；令牌不进日志、不放 URL。
+- 会话令牌：32 字节 `SecureRandom`，base64url；库里（`user_session.token_hash`）只存令牌的 SHA-256；令牌不进日志、不放 URL。
 - 登录桩 `StubWeChatAuthGateway` 只在 `dev` profile 且 `fitcraft.wechat.stub-enabled=true` 时生效，其它环境不得开启。
 - 日志不记录令牌、openId 全文、手机号等个人标识；需要定位用户时记 userId。
 - 前端只把令牌存在本机 storage，不写日志。
@@ -172,11 +172,12 @@ Controller（@Valid Cmd、@CurrentUser userId）
 - 仓储的 `save` 返回持久化后的领域对象（带 id）。
 - 禁止循环里查库（N+1），先批量查询再在内存里组装。
 
-## 7. Redis
+## 7. 会话存储
 
-- 统一使用 `StringRedisTemplate`，key 格式 `fitcraft:<上下文或用途>:<标识>`，**每个 key 都设置 TTL**。
-- 会话：`fitcraft:session:<sha256(token)>` → userId，TTL 取 `fitcraft.session.ttl`（默认 7 天）。
-- Redis 只放会话和可丢失的缓存，不作为业务数据的唯一来源。没有测量到性能问题前不给数据库查询加缓存。
+- 登录会话存在 MySQL `user_session` 表，由 `MySqlSessionStore` 实现应用层端口 `SessionStore`。
+- 不使用 Redis：会话曾是 Redis 的唯一用途，而微信云托管不提供 Redis，单独购买并对接 VPC 的成本与运维不值得（2026-12 改存 MySQL，迁移 `V15__user_session.sql`）。
+- 表里只存令牌的 SHA-256 摘要（唯一键）和过期时刻，有效期取 `fitcraft.session.ttl`（默认 7 天）。过期判定写在查询条件里（`expires_at > 当前时刻`），不依赖定时任务；用户再次登录时删除其名下已过期的会话。
+- 没有测量到性能问题前不给数据库查询加缓存。将来确需 Redis（多实例共享缓存、限流计数等）时，先在本节记录原因和影响面；会话只需替换 `SessionStore` 的实现。
 
 ## 8. MapStruct
 
@@ -211,7 +212,7 @@ Controller（@Valid Cmd、@CurrentUser userId）
 - 单元测试不启动 Spring 容器：领域层用纯 JUnit；应用层用 Mockito mock 仓储和端口，Assembler 直接 new，`Clock` 用固定时钟；接口层用 `MockHttpServletRequest` 等测试替身。
 - 命名 `方法_场景_预期`，结构 AAA，一个测试只验证一个行为；每个测试方法有一句 Javadoc 说明业务意图。
 - 新增或修改领域规则必须先补领域测试；计算类规则用原型中的示例人设（林晚、陈浩等）给出可核对的数值。
-- `mvn verify` 不得依赖本机 MySQL、Redis 或网络。需要真实中间件的集成测试后续用 Testcontainers 单独接入，并在这里补充运行方式。
+- `mvn verify` 不得依赖本机 MySQL 或网络。需要真实中间件的集成测试后续用 Testcontainers 单独接入，并在这里补充运行方式。
 - `ArchitectureTest` 必须保持全绿。
 
 ## 13. 构建与机检
@@ -226,7 +227,7 @@ mvn verify           # 编译 + Spotless 检查 + Checkstyle + 单元测试 + �
 - `validate` 阶段执行 `spotless:check` 和 `checkstyle:check`（含测试代码），**任何违规都会让构建失败**；仓库没有存量豁免，新代码保持零违规。
 - Checkstyle 规则在 `backend/config/checkstyle/checkstyle.xml`，与 java-style 技能 §19 的口径一致：方法 ≤ 80 行、圈复杂度 ≤ 15、if/for 嵌套 ≤ 3 层、参数 ≤ 5 个、文件 ≤ 1000 行、所有类型/方法/字段都要有 Javadoc、`@author`/`@since` 格式、禁止通配符 import、`System.out`、`printStackTrace`、`parallelStream`、`SimpleDateFormat`。
 - 类注释的 `@since` 写文件的实际创建时间，格式 `yyyy/MM/dd HH:mm:ss.`。
-- 本地启动：先 `mvn install -DskipTests`，再 `mvn -pl fitcraft-bootstrap spring-boot:run -Dspring-boot.run.profiles=dev`；或直接运行 `java -jar fitcraft-bootstrap/target/fitcraft.jar --spring.profiles.active=dev`。`dev` profile 连本机 MySQL、Redis，并开启登录桩；未指定 profile 时所有连接信息都必须来自环境变量。
+- 本地启动：先 `mvn install -DskipTests`，再 `mvn -pl fitcraft-bootstrap spring-boot:run -Dspring-boot.run.profiles=dev`；或直接运行 `java -jar fitcraft-bootstrap/target/fitcraft.jar --spring.profiles.active=dev`。`dev` profile 连本机 MySQL，并开启登录桩；未指定 profile 时所有连接信息都必须来自环境变量。
 - 接口文档：启动后访问 `/swagger-ui.html`。
 
 ## 14. 前端约定（`frontend/`）
