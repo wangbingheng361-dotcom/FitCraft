@@ -117,7 +117,8 @@
 ## 已知问题与技术债
 
 - [ ] npm 新版默认跳过安装脚本（esbuild、vue-demi、core-js、core-js-pure）：目前构建正常，确认后用 `npm install-scripts approve` 显式放行，或在 AGENTS.md 记录为不需要
-- [ ] Flyway 提示本机 MySQL 26.10 高于其验证过的版本（9.4）：确定生产 MySQL 版本后复核
+- [x] Flyway 提示本机 MySQL 26.10 高于其验证过的版本（9.4）：生产已确定为云托管 MySQL 8.0，在验证范围内，警告只出现在本机
+- [ ] `WeChatMiniProgramClient` 调用微信失败（证书错误、超时、空响应）时抛出系统异常，接口返回 500，没有按 AGENTS.md §3.4 记 warn 日志并转成 `IdentityErrorCode` 业务异常；补上并用 `MockRestServiceServer` 写测试（Spring 打印的异常 URL 会去掉查询串，AppSecret 不会进日志，已实测）
 - [x] Lettuce 在 macOS 上提示缺少 `netty-resolver-dns-native-macos`：会话改存 MySQL 后已去掉 Redis 依赖，不再出现
 - [ ] 会话 7 天固定过期、不续期：小程序端靠 401 自动重新登录，评估是否需要滑动续期
 - [ ] 过期会话只在该用户再次登录时清理，长期不再登录的用户会在 `user_session` 留下过期行：数据量上来后加定时清理
@@ -129,6 +130,7 @@
 - [x] 后端 DDD 五模块骨架：MyBatis-Flex、Flyway、Redis、MapStruct；Spotless、Checkstyle、ArchUnit 在构建中强制执行
 - [x] identity：微信登录（dev 登录桩）、Redis 会话、登出
 - [x] identity：会话由 Redis 改存 MySQL `user_session`（V15），后端不再依赖 Redis，微信云托管无需购买 Redis
+- [x] 部署：后端上线微信云托管（MySQL 8.0、手动建 utf8mb4 库、Flyway 自动建表）；`prod` profile 经「开放接口服务」以 HTTP 调用 `api.weixin.qq.com`，避开容器内自签证书导致的 PKIX 错误
 - [x] body：身体档案保存与读取；BMI、BMR、TDEE、安全热量下限、理想体重、腰臀比、饮水目标（原型 `calcBaseMetabolism`）
 - [x] nutrition：食材库 35 种（`FOOD_DB`）按分类查询，带推荐单份营养；用户自定义食材只有本人可见
 - [x] 前端 uni-app 骨架：四个 Tab、请求封装（自动登录、401 重试）、设计令牌与底部导航图标

@@ -36,3 +36,5 @@ npm run dev:h5
 
 - 微信云托管配置：**目标目录** 填 `backend`，**Dockerfile 名称** 填 `Dockerfile`，**端口** 填 `8080`。
 - 必须通过云托管环境变量注入：`FITCRAFT_DB_HOST`、`FITCRAFT_DB_PORT`、`FITCRAFT_DB_NAME`、`FITCRAFT_DB_USERNAME`、`FITCRAFT_DB_PASSWORD`、`FITCRAFT_WECHAT_APP_ID`、`FITCRAFT_WECHAT_APP_SECRET`。
+- 云托管 MySQL 选 **8.0**（迁移脚本使用 `utf8mb4_0900_ai_ci`，5.7 不支持）。实例默认字符集是 `utf8`，首次部署前先手动建库：`CREATE DATABASE fitcraft DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;`，表结构由 Flyway 在启动时创建。
+- 「云调用 → 开放接口服务」开关必须保持打开：`prod` profile 经它以 HTTP 调用 `api.weixin.qq.com`（容器内的 HTTPS 证书是平台自签的，JDK 不信任），原因见 `application-prod.yml`。

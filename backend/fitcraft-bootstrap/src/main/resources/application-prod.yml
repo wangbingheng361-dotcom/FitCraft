@@ -1,6 +1,14 @@
-# 生产环境配置：关闭 Swagger/OpenAPI 文档端点，仅保留 /actuator/health 供健康检查。
+# 生产环境配置（微信云托管）：关闭 Swagger/OpenAPI 文档端点，仅保留 /actuator/health 供健康检查。
 springdoc:
   api-docs:
     enabled: false
   swagger-ui:
     enabled: false
+
+fitcraft:
+  wechat:
+    # 云托管容器内的 api.weixin.qq.com 由「开放接口服务」中转（容器内地址），它的 HTTPS 证书是平台自签的，
+    # JDK 不信任，会报 PKIX path building failed。官方建议在容器内用 HTTP 调用，由开放接口服务转发到微信。
+    # 前提：云托管控制台「云调用 → 开放接口服务」开关已打开，且开关打开后创建的版本才生效；
+    # 开关关闭时 HTTP 请求会经公网明文发出，AppSecret 会泄露，因此关闭开关前必须先改回 HTTPS。
+    base-url: http://api.weixin.qq.com
