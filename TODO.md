@@ -7,7 +7,7 @@
 - 业务任务注明对应的原型规则（`engine.js` 函数或 `data.js` 常量）。原型和本清单不一致时，以原型为准，并修正本清单。
 - 优先级：**P0** 阻塞日常开发 · **P1** 下一阶段核心功能 · **P2** 完整体验 · **P3** 上线前必须完成。
 
-最后更新：2026-12-16
+最后更新：2026-12-17
 
 ---
 
@@ -15,7 +15,7 @@
 
 - [ ] IDEA：把本项目 Maven 设置中的 User settings file 覆盖为 `backend/.mvn/central-settings.xml`，并把 `backend/pom.xml` 添加为 Maven 项目（本机操作，原因见 CLAUDE.md）
 - [x] 前端重新执行 `npm install`（迁移文件夹后 `node_modules` 没有复制）
-- [ ] 配置远程仓库并推送 `main`
+- [x] 配置远程仓库并推送 `main`
 - [ ] 在微信开发者工具里跑通 `mp-weixin`：底部导航、接口请求、食材图片、表单选择器、方案页（分段切换、排期选择器、确认弹窗）、今日页打卡与饮水、训练跟练页、保存档案后的训练安全提示弹窗、饮食页（周历横滑、底部弹层与遮罩、搜索输入框、对冲滑块 `slider`、恢复确认弹窗），记录与 H5 的差异
 - [ ] 接入真实微信登录：`manifest.json` 填 AppID，后端通过环境变量注入 AppID / AppSecret，确认非 dev 环境的登录桩是关闭的
 - [ ] 持续集成：提交和合并请求时执行 `mvn verify` 与 `npm run type-check`（平台待定）
@@ -110,9 +110,9 @@
 - [ ] 小程序隐私保护指引与隐私授权（涉及身高、体重、伤病等身体数据）
 - [ ] 账号注销与个人数据删除
 - [ ] 确认服务类目与审核材料（健身 / 健康类）
-- [ ] 生产配置：关闭 springdoc（`/v3/api-docs`、`/swagger-ui.html`），确认日志级别与 Actuator 暴露范围
+- [x] 生产配置：关闭 springdoc（`/v3/api-docs`、`/swagger-ui.html`），确认日志级别与 Actuator 暴露范围（`application-prod.yml`，容器默认启用 `prod` profile）
 - [ ] 登录接口限流，异常监控与告警
-- [ ] 部署方案：镜像构建、数据库备份、生产环境 Flyway 的执行方式
+- [ ] 部署方案：数据库备份、生产环境 Flyway 的执行方式（后端容器镜像构建已补齐 `backend/Dockerfile` 与 `backend/.dockerignore`）
 
 ## 已知问题与技术债
 

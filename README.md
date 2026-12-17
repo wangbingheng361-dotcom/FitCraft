@@ -29,3 +29,10 @@ npm run dev:h5
 ```
 
 小程序调试：`npm run dev:mp-weixin`，用微信开发者工具导入 `frontend/dist/dev/mp-weixin`。真实微信登录需要在 `frontend/src/manifest.json` 填 AppID，并通过环境变量 `FITCRAFT_WECHAT_APP_ID`、`FITCRAFT_WECHAT_APP_SECRET` 给后端配置凭据。
+
+## 容器构建（微信云托管）
+
+后端提供多阶段构建的 `backend/Dockerfile`（默认监听 `8080`、启用 `prod` profile 关闭 Swagger、非 root 运行）：
+
+- 微信云托管配置：**目标目录** 填 `backend`，**Dockerfile 名称** 填 `Dockerfile`，**端口** 填 `8080`。
+- 必须通过云托管环境变量注入：`FITCRAFT_DB_HOST`、`FITCRAFT_DB_PORT`、`FITCRAFT_DB_NAME`、`FITCRAFT_DB_USERNAME`、`FITCRAFT_DB_PASSWORD`、`FITCRAFT_REDIS_HOST`、`FITCRAFT_REDIS_PORT`、`FITCRAFT_REDIS_PASSWORD`、`FITCRAFT_WECHAT_APP_ID`、`FITCRAFT_WECHAT_APP_SECRET`。

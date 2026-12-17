@@ -1,0 +1,6 @@
+# 生产环境配置：关闭 Swagger/OpenAPI 文档端点，仅保留 /actuator/health 供健康检查。
+springdoc:
+  api-docs:
+    enabled: false
+  swagger-ui:
+    enabled: false

@@ -1,0 +1,10 @@
+# 忽略本地构建产物、IDE 文件与本机敏感配置，减小构建上下文体积
+target/
+**/target/
+.idea/
+*.iml
+.DS_Store
+*.log
+application-local.yml
+Dockerfile
+.dockerignore
