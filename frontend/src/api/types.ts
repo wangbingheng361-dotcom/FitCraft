@@ -138,6 +138,74 @@ export interface BodyMetricsVo {
   targetWaterMl: number
 }
 
+/** POST /api/v1/body/weight-records 请求体：同一天再次记录时整体覆盖. */
+export interface RecordWeightCmd {
+  /** yyyy-MM-dd；不填为今天，可补记今天及之前 60 天. */
+  date?: string | null
+  weightKg: number
+  bodyFatPct?: number | null
+  waistCm?: number | null
+}
+
+/** 一次体重记录. */
+export interface WeightRecordVo {
+  /** yyyy-MM-dd. */
+  date: string
+  weightKg: number
+  bodyFatPct: number | null
+  waistCm: number | null
+}
+
+/** GET /api/v1/body/weight-trend 与 POST /api/v1/body/weight-records 返回. */
+export interface WeightTrendVo {
+  today: string
+  /** 最早可以补记的日期. */
+  earliestRecordDate: string
+  startWeightKg: number
+  currentWeightKg: number
+  targetWeightKg: number
+  /** 当前减建档，负数表示减轻. */
+  changeKg: number
+  /** 距目标还差多少（绝对值）. */
+  remainingKg: number
+  /** 最近 90 天，按日期升序. */
+  records: WeightRecordVo[]
+}
+
+/** 身体报告的五个维度. */
+export type ReportDimension = 'DIET' | 'PROTEIN' | 'WORKOUT' | 'RECOVERY' | 'TREND'
+
+/** 单个维度得分. */
+export interface ReportScoreVo {
+  dimension: ReportDimension
+  label: string
+  score: number
+}
+
+/** GET /api/v1/report/body 返回：阶段身体报告. */
+export interface BodyReportVo {
+  planName: string
+  planStartDate: string
+  statsFrom: string
+  statsTo: string
+  streakDays: number
+  overallScore: number
+  scores: ReportScoreVo[]
+  currentWeightKg: number
+  /** 本周期体重变化；没有记录时为 null. */
+  weightChangeKg: number | null
+  /** 本周期体脂率变化；记录不足两次时为 null. */
+  bodyFatChangePct: number | null
+  musclePreservationLabel: string
+  plateau: boolean
+  workoutDone: number
+  workoutDue: number
+  avgSleepHours: number | null
+  avgWaterMl: number | null
+  metrics: BodyMetricsVo
+  prescriptions: string[]
+}
+
 /** 营养成分（每 100g 或某一份量）. */
 export interface NutritionVo {
   energyKcal: number
@@ -331,11 +399,18 @@ export interface TodayVo {
   waterMl: number
   /** 每日饮水目标 ml，来自身体档案的代谢指标. */
   waterTargetMl: number
+  /** 昨晚睡眠（小时）；今天还没记录时为 null. */
+  sleepHours: number | null
 }
 
 /** PUT /api/v1/plan/today/water 请求体：整体覆盖当天饮水量. */
 export interface UpdateWaterCmd {
   waterMl: number
+}
+
+/** PUT /api/v1/plan/today/sleep 请求体：整体覆盖今天记录的睡眠. */
+export interface UpdateSleepCmd {
+  sleepHours: number
 }
 
 /** PUT /api/v1/plan/today/status 请求体. */

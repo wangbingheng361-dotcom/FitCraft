@@ -143,6 +143,7 @@ public interface PlanAssembler {
   @Mapping(target = "targets", source = "targets")
   @Mapping(target = "waterMl", source = "checkIn.waterMl")
   @Mapping(target = "waterTargetMl", source = "waterTargetMl")
+  @Mapping(target = "sleepHours", source = "checkIn.sleepHours")
   TodayVo toTodayVo(DailyCheckIn checkIn, TodayPlanVo plan, DayTargets targets, int waterTargetMl);
 
   /**

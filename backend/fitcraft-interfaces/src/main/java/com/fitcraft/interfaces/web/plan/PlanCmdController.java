@@ -6,6 +6,7 @@ import com.fitcraft.application.plan.CustomPlanCmd;
 import com.fitcraft.application.plan.PlanAppService;
 import com.fitcraft.application.plan.TodayAppService;
 import com.fitcraft.application.plan.TodayVo;
+import com.fitcraft.application.plan.UpdateSleepCmd;
 import com.fitcraft.application.plan.UpdateTodayStatusCmd;
 import com.fitcraft.application.plan.UpdateWaterCmd;
 import com.fitcraft.interfaces.web.Result;
@@ -108,5 +109,19 @@ public class PlanCmdController {
   public Result<TodayVo> updateTodayWater(
       @Parameter(hidden = true) @CurrentUser Long userId, @Valid @RequestBody UpdateWaterCmd cmd) {
     return Result.success(todayAppService.recordWater(userId, cmd));
+  }
+
+  /**
+   * 记录昨晚睡眠时长，整体覆盖今天记录的睡眠.
+   *
+   * @param userId 当前用户 id.
+   * @param cmd 睡眠时长.
+   * @return 刷新后的今日视图；超出 0~16 小时时返回 6005.
+   */
+  @Operation(summary = "记录昨晚睡眠")
+  @PutMapping("/today/sleep")
+  public Result<TodayVo> updateTodaySleep(
+      @Parameter(hidden = true) @CurrentUser Long userId, @Valid @RequestBody UpdateSleepCmd cmd) {
+    return Result.success(todayAppService.recordSleep(userId, cmd));
   }
 }

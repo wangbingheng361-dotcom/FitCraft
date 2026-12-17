@@ -52,6 +52,27 @@ public record BodyMeasurement(
   }
 
   /**
+   * 判断体重记录关心的体重、体脂率、腰围是否与另一次测量相同；臀围不参与体重记录.
+   *
+   * @param other 另一次测量.
+   * @return 三项都相同时返回 true.
+   */
+  public boolean sameTrackedValues(BodyMeasurement other) {
+    return Objects.equals(weightKg, other.weightKg)
+        && Objects.equals(bodyFatPct, other.bodyFatPct)
+        && Objects.equals(waistCm, other.waistCm);
+  }
+
+  /**
+   * 去掉臀围，只保留体重记录关心的三项.
+   *
+   * @return 臀围为空的测量.
+   */
+  public BodyMeasurement withoutHip() {
+    return hipCm == null ? this : new BodyMeasurement(weightKg, bodyFatPct, waistCm, null);
+  }
+
+  /**
    * 校验可选测量值：有值时必须落在合理范围.
    *
    * @param value 测量值，可为 null.

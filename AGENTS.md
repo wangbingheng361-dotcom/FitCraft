@@ -133,7 +133,7 @@ Controller（@Valid Cmd、@CurrentUser userId）
 | 段 | 上下文 | 枚举 |
 |---|---|---|
 | 2xxx | 身份与登录 identity | `IdentityErrorCode` |
-| 3xxx | 身体档案 body | `BodyErrorCode`（3001 未建档：前端引导去建档） |
+| 3xxx | 身体档案 body | `BodyErrorCode`（3001 未建档：前端引导去建档；3004 体重记录日期不在今天及之前 60 天内） |
 | 4xxx | 饮食营养 nutrition | `NutritionErrorCode`（4001 只能调整本周的餐单；4002 食材不存在，别人的自定义食材也按不存在处理；4004 该提醒没有可一键补充的食材；4006 自定义食材数据超出范围；4007 自定义食材数量已达上限；4008 自定义食材重名） |
 | 5xxx | 训练 training | `TrainingErrorCode`（5001 训练课程不存在） |
 | 6xxx | 减脂方案 plan | `PlanErrorCode`（6002 未通过安全把关：提示语列出全部红色拦截项；6003 未启用方案：前端引导去选方案；6005 打卡数据超出合理范围） |
@@ -248,7 +248,8 @@ mvn verify           # 编译 + Spotless 检查 + Checkstyle + 单元测试 + �
 | 上下文 | 原型中的规则与数据 |
 |---|---|
 | identity 身份 | — |
-| body 身体档案 | `calcBaseMetabolism`、`generateBodyReport`、体重记录 |
+| body 身体档案 | `calcBaseMetabolism`、体重记录（`openWeightModal`） |
+| report 身体报告 | `generateBodyReport`：汇总 body、nutrition、plan 的数据评分，只读、不定义错误码（沿用 3001、6003），其它上下文不依赖它 |
 | nutrition 饮食 | `FOOD_DB`、`calcItemMacros`、`evaluateDiet`、`findSmartSwaps`、`calcCheatMealRescue`、`EATING_OUT_GUIDE`、`MEAL_INSPIRATIONS` |
 | training 训练 | `WORKOUT_LIBRARY`，按伤病替换动作（原型只有膝关节规则；腰椎等其余替代动作按通用健身安全做法补充，必须附带系统局限与就医建议） |
 | plan 减脂方案 | `DIET_STRATEGIES`、`BUILTIN_PLANS`、`calcDayTargets`、`validateCustomPlan`（9 项检查）、`buildWeekMealsForPlan`、`calcWeeklyPrepSummary` |

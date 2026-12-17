@@ -5,6 +5,8 @@ import com.fitcraft.domain.body.BodyMetrics;
 import com.fitcraft.domain.body.BodyProfile;
 import com.fitcraft.domain.body.FitnessCondition;
 import com.fitcraft.domain.body.Injury;
+import com.fitcraft.domain.body.WeightRecord;
+import java.util.List;
 import org.mapstruct.Mapper;
 import org.mapstruct.Mapping;
 
@@ -26,6 +28,34 @@ public interface BodyAssembler {
    * @return 身体测量值对象.
    */
   BodyMeasurement toMeasurement(SaveBodyProfileCmd cmd);
+
+  /**
+   * 从记录体重的入参提取测量值.
+   *
+   * @param cmd 记录体重入参.
+   * @return 身体测量值对象.
+   */
+  @Mapping(target = "hipCm", ignore = true) // 体重记录只记体重、体脂率、腰围
+  BodyMeasurement toMeasurement(RecordWeightCmd cmd);
+
+  /**
+   * 体重记录转视图.
+   *
+   * @param record 体重记录.
+   * @return 记录视图.
+   */
+  @Mapping(target = "weightKg", source = "measurement.weightKg")
+  @Mapping(target = "bodyFatPct", source = "measurement.bodyFatPct")
+  @Mapping(target = "waistCm", source = "measurement.waistCm")
+  WeightRecordVo toVo(WeightRecord record);
+
+  /**
+   * 体重记录列表转视图.
+   *
+   * @param records 体重记录.
+   * @return 记录视图，顺序不变.
+   */
+  List<WeightRecordVo> toRecordVos(List<WeightRecord> records);
 
   /**
    * 从入参提取活动水平与伤病.

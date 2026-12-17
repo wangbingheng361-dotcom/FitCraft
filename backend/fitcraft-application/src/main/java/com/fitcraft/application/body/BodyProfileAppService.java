@@ -39,6 +39,9 @@ public class BodyProfileAppService {
   /** 档案对象转换. */
   private final BodyAssembler bodyAssembler;
 
+  /** 体重记录用例，档案的测量变化时同步今天的记录. */
+  private final WeightRecordAppService weightRecordAppService;
+
   /** 系统时钟，用于推算年龄. */
   private final Clock clock;
 
@@ -54,7 +57,7 @@ public class BodyProfileAppService {
   }
 
   /**
-   * 保存身体档案：未建档时新建，已建档时修改（建档体重保持不变）.
+   * 保存身体档案：未建档时新建，已建档时修改（建档体重保持不变）；建档或改了体重、体脂率、腰围时同步记为今天的体重记录.
    *
    * @param userId 当前用户 id.
    * @param cmd 档案入参.
@@ -68,13 +71,22 @@ public class BodyProfileAppService {
     BodyMeasurement measurement = bodyAssembler.toMeasurement(cmd);
     FitnessCondition condition = bodyAssembler.toCondition(cmd);
     Optional<BodyProfile> existing = bodyProfileRepository.findByUserId(userId);
+    boolean measurementChanged =
+        existing.map(found -> !found.getMeasurement().sameTrackedValues(measurement)).orElse(true);
     BodyProfile profile =
         existing.orElseGet(() ->
             BodyProfile.create(userId, info, measurement, cmd.getTargetWeightKg(), condition));
     existing.ifPresent(
         found -> found.update(info, measurement, cmd.getTargetWeightKg(), condition));
     BodyProfile saved = bodyProfileRepository.save(profile);
-    log.info("保存身体档案, userId={}, created={}", userId, existing.isEmpty());
+    if (measurementChanged) {
+      weightRecordAppService.recordFromProfile(userId, saved.getMeasurement());
+    }
+    log.info(
+        "保存身体档案, userId={}, created={}, measurementChanged={}",
+        userId,
+        existing.isEmpty(),
+        measurementChanged);
     return bodyAssembler.toVo(saved);
   }
 

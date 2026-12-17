@@ -3,12 +3,14 @@ package com.fitcraft.application.body;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.Mockito.never;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.fitcraft.domain.body.ActivityLevel;
 import com.fitcraft.domain.body.BodyErrorCode;
+import com.fitcraft.domain.body.BodyMeasurement;
 import com.fitcraft.domain.body.BodyProfile;
 import com.fitcraft.domain.body.BodyProfileRepository;
 import com.fitcraft.domain.body.Gender;
@@ -43,6 +45,9 @@ class BodyProfileAppServiceTest {
   /** 身体档案仓储. */
   @Mock private BodyProfileRepository bodyProfileRepository;
 
+  /** 体重记录用例. */
+  @Mock private WeightRecordAppService weightRecordAppService;
+
   /** 被测服务. */
   private BodyProfileAppService service;
 
@@ -52,7 +57,11 @@ class BodyProfileAppServiceTest {
     Clock clock = Clock.fixed(Instant.parse("2026-12-05T01:00:00Z"), ZoneId.of("Asia/Shanghai"));
     service =
         new BodyProfileAppService(
-            bodyProfileRepository, new MetabolismCalculator(), new BodyAssemblerImpl(), clock);
+            bodyProfileRepository,
+            new MetabolismCalculator(),
+            new BodyAssemblerImpl(),
+            weightRecordAppService,
+            clock);
   }
 
   /** 未建档时新建档案，建档体重取本次体重. */
@@ -93,20 +102,46 @@ class BodyProfileAppServiceTest {
     assertThat(vo.startWeightKg()).isEqualByComparingTo("63.8");
   }
 
-  /** 年龄不在适用范围时拒绝保存，不落库. */
+  /** 建档时把本次测量记为今天的第一条体重记录. */
   @Test
-  void saveProfile_tooYoung_throwsAndSavesNothing() {
-    SaveBodyProfileCmd cmd = cmd("61.2");
-    cmd.setBirthYear(2015);
+  void saveProfile_noProfile_recordsFirstWeight() {
+    when(bodyProfileRepository.findByUserId(USER_ID)).thenReturn(Optional.empty());
+    when(bodyProfileRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
 
-    assertThatThrownBy(() -> service.saveProfile(USER_ID, cmd))
-        .isInstanceOf(BusinessException.class)
-        .extracting(e -> ((BusinessException) e).getErrorCode())
-        .isEqualTo(BodyErrorCode.AGE_OUT_OF_RANGE);
-    verify(bodyProfileRepository, never()).save(any());
+    service.saveProfile(USER_ID, cmd("61.2"));
+
+    ArgumentCaptor<BodyMeasurement> captor = ArgumentCaptor.forClass(BodyMeasurement.class);
+    verify(weightRecordAppService).recordFromProfile(eq(USER_ID), captor.capture());
+    assertThat(captor.getValue().weightKg()).isEqualByComparingTo("61.2");
   }
 
-  /** 未建档时查询指标返回 PROFILE_NOT_FOUND. */
+  /** 只改了伤病、体重等测量没变时不新增体重记录，避免趋势里多出一个假数据点. */
+  @Test
+  void saveProfile_measurementUnchanged_recordsNothing() {
+    when(bodyProfileRepository.findByUserId(USER_ID)).thenReturn(Optional.empty());
+    when(bodyProfileRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
+    service.saveProfile(USER_ID, cmd("61.2"));
+    BodyProfile created = captureLastSaved();
+    when(bodyProfileRepository.findByUserId(USER_ID)).thenReturn(Optional.of(created));
+    SaveBodyProfileCmd injuriesOnly = cmd("61.2");
+    injuriesOnly.setInjuries(Set.of());
+
+    service.saveProfile(USER_ID, injuriesOnly);
+
+    verify(weightRecordAppService, times(1)).recordFromProfile(eq(USER_ID), any());
+  }
+
+  /**
+   * 年龄不在适用范围时拒绝保存，不落库. @Test void saveProfile_tooYoung_throwsAndSavesNothing() { SaveBodyProfileCmd
+   * cmd = cmd("61.2"); cmd.setBirthYear(2015);
+   *
+   * <p>assertThatThrownBy(() -> service.saveProfile(USER_ID, cmd))
+   * .isInstanceOf(BusinessException.class) .extracting(e -> ((BusinessException) e).getErrorCode())
+   * .isEqualTo(BodyErrorCode.AGE_OUT_OF_RANGE); verify(bodyProfileRepository, never()).save(any());
+   * }
+   *
+   * <p>/** 未建档时查询指标返回 PROFILE_NOT_FOUND.
+   */
   @Test
   void getMetrics_noProfile_throwsProfileNotFound() {
     when(bodyProfileRepository.findByUserId(USER_ID)).thenReturn(Optional.empty());

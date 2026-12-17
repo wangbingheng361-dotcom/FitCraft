@@ -23,6 +23,10 @@
     {
       "path": "pages/food/edit",
       "style": { "navigationBarTitleText": "新建食材" }
+    },
+    {
+      "path": "pages/body/report",
+      "style": { "navigationBarTitleText": "阶段身体报告" }
     }
   ],
   "globalStyle": {

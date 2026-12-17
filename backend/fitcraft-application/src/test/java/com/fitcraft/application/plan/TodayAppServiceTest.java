@@ -17,6 +17,7 @@ import com.fitcraft.domain.plan.Readiness;
 import com.fitcraft.domain.plan.UserPlan;
 import com.fitcraft.domain.plan.UserPlanRepository;
 import com.fitcraft.domain.training.WorkoutType;
+import java.math.BigDecimal;
 import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -126,6 +127,24 @@ class TodayAppServiceTest {
         .isEqualTo(PlanTestFixtures.linWan().metrics().targetWaterMl())
         .isPositive();
     assertThat(vo.readiness()).isEqualTo(Readiness.NORMAL);
+  }
+
+  /** 记录昨晚睡眠：记在今天的打卡上，按 0.1 小时取整后返回，已记录的饮水保持不变. */
+  @Test
+  void recordSleep_validHours_savesRoundedAndKeepsWater() {
+    givenGentleCutStartedToday();
+    DailyCheckIn checkIn = DailyCheckIn.defaultFor(USER_ID, TODAY);
+    checkIn.recordWater(1000);
+    when(dailyCheckInRepository.findByUserIdAndDate(USER_ID, TODAY))
+        .thenReturn(Optional.of(checkIn));
+    when(dailyCheckInRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
+
+    TodayVo vo =
+        service.recordSleep(
+            USER_ID, UpdateSleepCmd.builder().sleepHours(new BigDecimal("7.25")).build());
+
+    assertThat(vo.sleepHours()).isEqualByComparingTo("7.3");
+    assertThat(vo.waterMl()).isEqualTo(1000);
   }
 
   /** 用户今天启用了温和减脂方案. */

@@ -35,7 +35,7 @@ import java.util.stream.Collectors;
  * @author wbh.
  * @since 2026/12/17 04:05:00.
  */
-final class DietTestFixtures {
+public final class DietTestFixtures {
 
   /** 另一位用户，用于验证自定义食材只有本人可见. */
   static final Long OTHER_USER_ID = 8L;
@@ -80,7 +80,7 @@ final class DietTestFixtures {
    *
    * @return 推荐餐单及其依据.
    */
-  static PlannedWeek linWanPlannedWeek() {
+  public static PlannedWeek linWanPlannedWeek() {
     PlanSettings settings =
         UserPlan.start(
                 PlanTestFixtures.USER_ID,

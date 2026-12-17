@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.fitcraft.domain.shared.BusinessException;
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import org.junit.jupiter.api.Test;
 
@@ -45,5 +46,26 @@ class DailyCheckInTest {
     assertThatThrownBy(() -> checkIn.recordWater(5250))
         .isInstanceOf(BusinessException.class)
         .hasMessage("饮水量(ml)须在 0~5000 之间，当前为 5250");
+  }
+
+  /** 记录昨晚睡眠：未记录时为空，记录后统一到 0.1 小时. */
+  @Test
+  void recordSleep_validHours_roundedToOneDecimal() {
+    DailyCheckIn checkIn = DailyCheckIn.defaultFor(1L, LocalDate.of(2026, 12, 17));
+    assertThat(checkIn.getSleepHours()).isNull();
+
+    checkIn.recordSleep(new BigDecimal("7.25"));
+
+    assertThat(checkIn.getSleepHours()).isEqualByComparingTo("7.3");
+  }
+
+  /** 睡眠超过 16 小时时拒绝并说明合理范围. */
+  @Test
+  void recordSleep_tooLong_throwsOutOfRange() {
+    DailyCheckIn checkIn = DailyCheckIn.defaultFor(1L, LocalDate.of(2026, 12, 17));
+
+    assertThatThrownBy(() -> checkIn.recordSleep(new BigDecimal("20")))
+        .isInstanceOf(BusinessException.class)
+        .hasMessage("睡眠时长(小时)须在 0~16 之间，当前为 20.0");
   }
 }

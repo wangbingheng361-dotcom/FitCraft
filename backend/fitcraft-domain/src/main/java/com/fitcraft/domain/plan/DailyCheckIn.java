@@ -1,6 +1,9 @@
 package com.fitcraft.domain.plan;
 
 import com.fitcraft.domain.shared.BusinessException;
+import com.fitcraft.domain.shared.DecimalRange;
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.util.Objects;
 import lombok.AccessLevel;
@@ -9,7 +12,7 @@ import lombok.Builder;
 import lombok.Getter;
 
 /**
- * 每日打卡聚合根：用户某一天的身体状态与训练完成情况，每人每天一条，参与当日目标计算.
+ * 每日打卡聚合根：用户某一天的身体状态、训练完成情况、饮水与昨晚睡眠，每人每天一条，参与当日目标计算与身体报告.
  *
  * <p>当天没有记录时用 {@link #defaultFor} 得到默认状态；{@code builder()} 只供仓储重建.
  *
@@ -23,6 +26,12 @@ public final class DailyCheckIn {
 
   /** 单日饮水量上限，单位 ml. */
   public static final int MAX_WATER_ML = 5000;
+
+  /** 睡眠时长合理范围，单位小时. */
+  private static final DecimalRange SLEEP_HOURS_RANGE = DecimalRange.of("0", "16");
+
+  /** 睡眠时长保留的小数位数，与表字段 DECIMAL(3,1) 一致. */
+  private static final int SLEEP_SCALE = 1;
 
   /** 主键，未持久化时为 null. */
   private final Long id;
@@ -42,6 +51,9 @@ public final class DailyCheckIn {
   /** 当日饮水量，单位 ml. */
   private int waterMl;
 
+  /** 昨晚睡眠时长，单位小时，保留 1 位小数；未记录时为 null. */
+  private BigDecimal sleepHours;
+
   /**
    * 当天尚未打卡时的默认状态：标准状态、未完成训练.
    *
@@ -56,7 +68,8 @@ public final class DailyCheckIn {
         Objects.requireNonNull(date, "date"),
         Readiness.NORMAL,
         false,
-        0);
+        0,
+        null);
   }
 
   /**
@@ -83,6 +96,19 @@ public final class DailyCheckIn {
           "饮水量(ml)须在 0~" + MAX_WATER_ML + " 之间，当前为 " + newWaterMl);
     }
     this.waterMl = newWaterMl;
+  }
+
+  /**
+   * 记录昨晚睡眠时长（整体覆盖），按 0.1 小时四舍五入.
+   *
+   * @param hours 睡眠时长，单位小时.
+   * @throws BusinessException 睡眠时长不在 0~16 小时之间时，错误码为 CHECK_IN_OUT_OF_RANGE.
+   */
+  public void recordSleep(BigDecimal hours) {
+    BigDecimal normalized =
+        Objects.requireNonNull(hours, "hours").setScale(SLEEP_SCALE, RoundingMode.HALF_UP);
+    SLEEP_HOURS_RANGE.check(normalized, PlanErrorCode.CHECK_IN_OUT_OF_RANGE, "睡眠时长(小时)");
+    this.sleepHours = normalized;
   }
 
   /**

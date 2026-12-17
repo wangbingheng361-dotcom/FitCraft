@@ -7,6 +7,7 @@ import com.fitcraft.domain.nutrition.SmartSwapFinder;
 import com.fitcraft.domain.plan.DayTargetCalculator;
 import com.fitcraft.domain.plan.PlanSafetyChecker;
 import com.fitcraft.domain.plan.WeekMenuPlanner;
+import com.fitcraft.domain.report.BodyReportCalculator;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
@@ -88,5 +89,15 @@ public class DomainServiceConfig {
   @Bean
   public SmartSwapFinder smartSwapFinder() {
     return new SmartSwapFinder();
+  }
+
+  /**
+   * 注册阶段身体报告领域服务.
+   *
+   * @return 身体报告计算器.
+   */
+  @Bean
+  public BodyReportCalculator bodyReportCalculator() {
+    return new BodyReportCalculator();
   }
 }

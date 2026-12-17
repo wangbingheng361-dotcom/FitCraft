@@ -94,21 +94,37 @@ public class DietDayAppService {
     Map<LocalDate, DailyCheckIn> checkIns =
         dailyCheckInRepository.findByUserIdBetween(userId, week.monday(), week.sunday()).stream()
             .collect(Collectors.toMap(DailyCheckIn::getDate, Function.identity()));
+    List<DietDaySummaryVo> days =
+        weekStates(userId, planned, checkIns, today).stream()
+            .map(dietAssembler::toSummaryVo)
+            .toList();
+    return new DietWeekVo(today, days);
+  }
+
+  /**
+   * 计算本周（周一到周日）每天的目标、生效餐单与评分，供饮食周历与身体报告使用.
+   *
+   * @param userId 当前用户 id.
+   * @param planned 方案推荐餐单及其依据.
+   * @param checkIns 按日期索引的打卡，可以多于本周；没有打卡的日子按计划计算.
+   * @param today 今天.
+   * @return 本周 7 天的计算结果，按日期排列.
+   */
+  public List<DietDayState> weekStates(
+      Long userId, PlannedWeek planned, Map<LocalDate, DailyCheckIn> checkIns, LocalDate today) {
+    DietWeek week = DietWeek.containing(today);
     Map<LocalDate, DietDay> saved =
         dietDayRepository.findByUserIdBetween(userId, week.monday(), week.sunday()).stream()
             .collect(Collectors.toMap(DietDay::getDate, Function.identity()));
-    List<DietDaySummaryVo> days =
-        week.dates().stream()
-            .map(date ->
-                dietAssembler.toSummaryVo(
-                    state(
-                        planned,
-                        date,
-                        today,
-                        Optional.ofNullable(checkIns.get(date)),
-                        Optional.ofNullable(saved.get(date)))))
-            .toList();
-    return new DietWeekVo(today, days);
+    return week.dates().stream()
+        .map(date ->
+            state(
+                planned,
+                date,
+                today,
+                Optional.ofNullable(checkIns.get(date)),
+                Optional.ofNullable(saved.get(date))))
+        .toList();
   }
 
   /**

@@ -8,6 +8,7 @@ import type {
   PlanTemplateVo,
   PrepGroupVo,
   TodayVo,
+  UpdateSleepCmd,
   UpdateTodayStatusCmd,
   UpdateWaterCmd,
 } from './types'
@@ -63,4 +64,8 @@ export function updateTodayStatus(cmd: UpdateTodayStatusCmd): Promise<TodayVo> {
 
 export function updateTodayWater(cmd: UpdateWaterCmd): Promise<TodayVo> {
   return request<TodayVo>({ url: '/api/v1/plan/today/water', method: 'PUT', data: cmd })
+}
+
+export function updateTodaySleep(cmd: UpdateSleepCmd): Promise<TodayVo> {
+  return request<TodayVo>({ url: '/api/v1/plan/today/sleep', method: 'PUT', data: cmd })
 }

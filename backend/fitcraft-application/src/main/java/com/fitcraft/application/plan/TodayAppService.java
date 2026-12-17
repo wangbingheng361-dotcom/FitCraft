@@ -101,6 +101,24 @@ public class TodayAppService {
   }
 
   /**
+   * 记录昨晚睡眠时长（整体覆盖），记在今天的打卡上.
+   *
+   * @param userId 当前用户 id.
+   * @param cmd 睡眠时长.
+   * @return 刷新后的今日视图.
+   * @throws BusinessException 未建档（3001）或睡眠不在 0~16 小时之间（6005）时.
+   */
+  @Transactional(rollbackFor = Exception.class)
+  public TodayVo recordSleep(Long userId, UpdateSleepCmd cmd) {
+    BodySnapshot body = bodyProfileAppService.loadSnapshot(userId);
+    DailyCheckIn checkIn = loadCheckIn(userId, LocalDate.now(clock));
+    checkIn.recordSleep(cmd.getSleepHours());
+    DailyCheckIn saved = dailyCheckInRepository.save(checkIn);
+    log.info("记录昨晚睡眠, userId={}, sleepHours={}", userId, saved.getSleepHours());
+    return toTodayVo(body, saved);
+  }
+
+  /**
    * 读取当天的打卡，尚未打卡时取默认状态.
    *
    * @param userId 用户 id.

@@ -93,6 +93,50 @@ public final class BodyProfile {
   }
 
   /**
+   * 同步最新一次体重记录：体重以记录为准，记录里没填的体脂率、腰围、臀围沿用档案原值.
+   *
+   * @param recorded 最新一次记录的测量值.
+   */
+  public void recordMeasurement(BodyMeasurement recorded) {
+    Objects.requireNonNull(recorded, "recorded");
+    this.measurement =
+        new BodyMeasurement(
+            recorded.weightKg(),
+            orKept(recorded.bodyFatPct(), measurement.bodyFatPct()),
+            orKept(recorded.waistCm(), measurement.waistCm()),
+            orKept(recorded.hipCm(), measurement.hipCm()));
+  }
+
+  /**
+   * 记录里有值时取记录的值，否则沿用原值；两者都可以为空.
+   *
+   * @param recorded 记录的值.
+   * @param kept 原值.
+   * @return 采用的值.
+   */
+  private static BigDecimal orKept(BigDecimal recorded, BigDecimal kept) {
+    return recorded != null ? recorded : kept;
+  }
+
+  /**
+   * 当前体重相对建档体重的变化.
+   *
+   * @return 当前体重减去建档体重，单位 kg，负数表示减轻.
+   */
+  public BigDecimal weightChangeKg() {
+    return measurement.weightKg().subtract(startWeightKg);
+  }
+
+  /**
+   * 当前体重距目标体重还差多少.
+   *
+   * @return 两者之差的绝对值，单位 kg；减脂与增肌都按“还差多少”展示.
+   */
+  public BigDecimal remainingToTargetKg() {
+    return measurement.weightKg().subtract(targetWeightKg).abs();
+  }
+
+  /**
    * 目标体重统一为 1 位小数，并校验必填且与体重同一合理范围.
    *
    * @param targetWeightKg 目标体重，单位 kg.

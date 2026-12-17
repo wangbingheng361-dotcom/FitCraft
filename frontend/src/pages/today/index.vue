@@ -3,7 +3,7 @@ import { computed, ref } from 'vue'
 import { onShow } from '@dcloudio/uni-app'
 import { BodyErrorCode } from '@/api/body'
 import { ApiError } from '@/api/http'
-import { getToday, updateTodayStatus, updateTodayWater } from '@/api/plan'
+import { getToday, updateTodaySleep, updateTodayStatus, updateTodayWater } from '@/api/plan'
 import { getWorkoutRoutine } from '@/api/training'
 import type { Readiness, TodayVo, WorkoutRoutineVo } from '@/api/types'
 import { READINESS_OPTIONS, WEEKDAY_LABELS } from '@/constants/labels'
@@ -141,6 +141,32 @@ async function changeWater(cups: number): Promise<void> {
   saving.value = true
   try {
     today.value = await updateTodayWater({ waterMl })
+  } catch (error) {
+    showError(error)
+  } finally {
+    saving.value = false
+  }
+}
+
+/** 睡眠时长可选项：0~16 小时，每档 0.5 小时；范围以后端校验为准. */
+const SLEEP_OPTIONS = Array.from({ length: 33 }, (_, i) => i / 2)
+const DEFAULT_SLEEP_HOURS = 7
+
+const sleepLabels = SLEEP_OPTIONS.map((hours) => `${hours} 小时`)
+
+const sleepIndex = computed(() => {
+  const hours = today.value?.sleepHours ?? DEFAULT_SLEEP_HOURS
+  const index = SLEEP_OPTIONS.indexOf(Math.round(hours * 2) / 2)
+  return index < 0 ? SLEEP_OPTIONS.indexOf(DEFAULT_SLEEP_HOURS) : index
+})
+
+async function onSleepChange(e: { detail: { value: number | string } }): Promise<void> {
+  if (!today.value || saving.value) {
+    return
+  }
+  saving.value = true
+  try {
+    today.value = await updateTodaySleep({ sleepHours: SLEEP_OPTIONS[Number(e.detail.value)] })
   } catch (error) {
     showError(error)
   } finally {
@@ -306,6 +332,20 @@ function goPlan(): void {
         </view>
       </view>
 
+      <view class="sec-bar">睡眠记录</view>
+      <picker :range="sleepLabels" :value="sleepIndex" :disabled="saving" @change="onSleepChange">
+        <view class="card sleep">
+          <view>
+            <text class="sleep-label">昨晚睡了</text>
+            <text v-if="today.sleepHours !== null" class="sleep-value">
+              <text class="sleep-num">{{ today.sleepHours }}</text> 小时
+            </text>
+            <text v-else class="sleep-empty">还没记录</text>
+          </view>
+          <text class="sleep-action">{{ today.sleepHours === null ? '记录' : '修改' }} ›</text>
+        </view>
+      </picker>
+
       <view v-if="metrics" class="card metrics">
         <view class="metric">
           <text class="metric-label">TDEE</text>
@@ -335,6 +375,45 @@ function goPlan(): void {
   margin: -4rpx 4rpx 8rpx;
   text-align: right;
   font-size: 24rpx;
+  font-weight: 600;
+  color: var(--brand-dark);
+}
+
+.sleep {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.sleep-label {
+  display: block;
+  font-size: 23rpx;
+  color: var(--ink-3);
+}
+
+.sleep-value {
+  display: block;
+  margin-top: 4rpx;
+  font-size: 26rpx;
+  color: var(--ink-2);
+}
+
+.sleep-num {
+  font-size: 40rpx;
+  font-weight: 700;
+  color: var(--ink-1);
+}
+
+.sleep-empty {
+  display: block;
+  margin-top: 4rpx;
+  font-size: 28rpx;
+  font-weight: 600;
+  color: var(--ink-3);
+}
+
+.sleep-action {
+  font-size: 25rpx;
   font-weight: 600;
   color: var(--brand-dark);
 }

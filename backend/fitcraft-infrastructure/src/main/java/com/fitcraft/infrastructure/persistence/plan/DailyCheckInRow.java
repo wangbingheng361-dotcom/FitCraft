@@ -4,6 +4,7 @@ import com.fitcraft.domain.plan.Readiness;
 import com.mybatisflex.annotation.Id;
 import com.mybatisflex.annotation.KeyType;
 import com.mybatisflex.annotation.Table;
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import lombok.Getter;
 import lombok.Setter;
@@ -37,4 +38,7 @@ public class DailyCheckInRow {
 
   /** 当日饮水量，单位 ml. */
   private Integer waterMl;
+
+  /** 昨晚睡眠时长（小时），未记录为空. */
+  private BigDecimal sleepHours;
 }

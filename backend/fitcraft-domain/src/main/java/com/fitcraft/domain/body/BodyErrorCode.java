@@ -18,7 +18,9 @@ public enum BodyErrorCode implements ErrorCode {
   /** 身高、体重、围度等测量值超出合理范围. */
   MEASUREMENT_OUT_OF_RANGE(3002, "身体数据超出合理范围"),
   /** 年龄超出代谢公式的适用范围. */
-  AGE_OUT_OF_RANGE(3003, "年龄超出适用范围");
+  AGE_OUT_OF_RANGE(3003, "年龄超出适用范围"),
+  /** 体重记录的日期不在可记录的范围内（今天及之前 60 天）. */
+  RECORD_DATE_OUT_OF_RANGE(3004, "记录日期超出范围");
 
   /** 对外错误码. */
   private final int code;
