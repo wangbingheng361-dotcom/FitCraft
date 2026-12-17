@@ -1,6 +1,9 @@
 package com.fitcraft.config;
 
 import com.fitcraft.domain.body.MetabolismCalculator;
+import com.fitcraft.domain.plan.DayTargetCalculator;
+import com.fitcraft.domain.plan.PlanSafetyChecker;
+import com.fitcraft.domain.plan.WeekMenuPlanner;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
@@ -21,5 +24,36 @@ public class DomainServiceConfig {
   @Bean
   public MetabolismCalculator metabolismCalculator() {
     return new MetabolismCalculator();
+  }
+
+  /**
+   * 注册每日目标计算领域服务.
+   *
+   * @return 每日目标计算器.
+   */
+  @Bean
+  public DayTargetCalculator dayTargetCalculator() {
+    return new DayTargetCalculator();
+  }
+
+  /**
+   * 注册方案安全把关领域服务.
+   *
+   * @return 安全把关检查器.
+   */
+  @Bean
+  public PlanSafetyChecker planSafetyChecker() {
+    return new PlanSafetyChecker();
+  }
+
+  /**
+   * 注册一周餐单装配领域服务.
+   *
+   * @param dayTargetCalculator 每日目标计算器.
+   * @return 一周餐单装配器.
+   */
+  @Bean
+  public WeekMenuPlanner weekMenuPlanner(DayTargetCalculator dayTargetCalculator) {
+    return new WeekMenuPlanner(dayTargetCalculator);
   }
 }

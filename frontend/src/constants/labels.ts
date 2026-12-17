@@ -1,10 +1,15 @@
 import type {
   ActivityLevel,
+  DayOfWeek,
+  DietStrategy,
   FoodCategory,
   FoodWarning,
   Gender,
   GlycemicIndex,
   Injury,
+  PlanGoal,
+  Readiness,
+  WorkoutType,
 } from '@/api/types'
 
 /** 枚举的展示文案：主文案与后端枚举 label 一致，可附加说明；新增枚举值时两端同步. */
@@ -48,4 +53,51 @@ export const GLYCEMIC_LABELS: Record<GlycemicIndex, string> = {
 export const FOOD_WARNING_LABELS: Record<FoodWarning, string> = {
   ADDED_SUGAR: '高糖',
   HIGH_FAT_SODIUM: '高油高钠',
+}
+
+export const PLAN_GOAL_OPTIONS: Option<PlanGoal>[] = [
+  { value: 'FAT_LOSS', label: '减脂降重' },
+  { value: 'RECOMP', label: '紧致塑形' },
+  { value: 'MUSCLE_GAIN', label: '温和增肌' },
+]
+
+export const DIET_STRATEGY_OPTIONS: Option<DietStrategy>[] = [
+  { value: 'BALANCED', label: '均衡控卡' },
+  { value: 'CARB_CYCLE', label: '碳水循环' },
+  { value: 'FASTING_16_8', label: '16+8 轻断食' },
+  { value: 'LEAN_SURPLUS', label: '干净微盈余' },
+]
+
+/** 训练类型的完整名称与排期格子里的短名称，与后端 WorkoutType 一致. */
+export const WORKOUT_OPTIONS: (Option<WorkoutType> & { shortLabel: string })[] = [
+  { value: 'UPPER', label: '上肢力量', shortLabel: '上肢' },
+  { value: 'LOWER', label: '下肢臀腿', shortLabel: '下肢' },
+  { value: 'CORE', label: '核心紧致', shortLabel: '核心' },
+  { value: 'CARDIO', label: '中速有氧', shortLabel: '有氧' },
+  { value: 'LOW_CARDIO', label: '护膝有氧', shortLabel: '护膝' },
+  { value: 'HIIT', label: 'HIIT燃脂', shortLabel: 'HIIT' },
+  { value: 'STRETCH', label: '拉伸恢复', shortLabel: '拉伸' },
+  { value: 'REST', label: '完全休息', shortLabel: '休息' },
+]
+
+export const WORKOUT_SHORT_LABELS = Object.fromEntries(
+  WORKOUT_OPTIONS.map((option) => [option.value, option.shortLabel]),
+) as Record<WorkoutType, string>
+
+export const READINESS_OPTIONS: Option<Readiness>[] = [
+  { value: 'NORMAL', label: '标准' },
+  { value: 'ENERGETIC', label: '充沛' },
+  { value: 'TIRED', label: '疲惫降档' },
+  { value: 'PERIOD', label: '生理期护养' },
+]
+
+/** 周一在前，与后端 DayOfWeek 顺序一致. */
+export const WEEKDAY_LABELS: Record<DayOfWeek, string> = {
+  MONDAY: '周一',
+  TUESDAY: '周二',
+  WEDNESDAY: '周三',
+  THURSDAY: '周四',
+  FRIDAY: '周五',
+  SATURDAY: '周六',
+  SUNDAY: '周日',
 }

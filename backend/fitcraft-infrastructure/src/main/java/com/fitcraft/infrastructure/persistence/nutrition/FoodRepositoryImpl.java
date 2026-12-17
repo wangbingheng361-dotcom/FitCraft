@@ -6,6 +6,7 @@ import com.fitcraft.domain.nutrition.Food;
 import com.fitcraft.domain.nutrition.FoodCategory;
 import com.fitcraft.domain.nutrition.FoodRepository;
 import com.mybatisflex.core.query.QueryWrapper;
+import java.util.Collection;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Repository;
@@ -39,6 +40,21 @@ public class FoodRepositoryImpl implements FoodRepository {
       query.and(FOOD_ROW.CATEGORY.eq(category.name()));
     }
     query.orderBy(FOOD_ROW.SORT_ORDER.asc(), FOOD_ROW.ID.asc());
+    return converter.toDomains(foodMapper.selectListByQuery(query));
+  }
+
+  /**
+   * 按编码批量查询食材（含已下架的）.
+   *
+   * @param codes 食材编码.
+   * @return 查到的食材.
+   */
+  @Override
+  public List<Food> findByCodes(Collection<String> codes) {
+    if (codes.isEmpty()) {
+      return List.of();
+    }
+    QueryWrapper query = QueryWrapper.create().where(FOOD_ROW.CODE.in(codes));
     return converter.toDomains(foodMapper.selectListByQuery(query));
   }
 }

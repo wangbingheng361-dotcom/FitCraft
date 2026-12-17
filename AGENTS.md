@@ -136,7 +136,7 @@ Controller（@Valid Cmd、@CurrentUser userId）
 | 3xxx | 身体档案 body | `BodyErrorCode`（3001 未建档：前端引导去建档） |
 | 4xxx | 饮食营养 nutrition | 待建 |
 | 5xxx | 训练 training | 待建 |
-| 6xxx | 减脂方案 plan | 待建 |
+| 6xxx | 减脂方案 plan | `PlanErrorCode`（6002 未通过安全把关：提示语列出全部红色拦截项；6003 未启用方案：前端引导去选方案） |
 
 - 提示语面向用户，用中文写清楚原因和可以怎么改（如“体重(kg)须在 30~250 之间，当前为 20”）；不包含内部 id、表名、堆栈。
 - 异常统一由 `GlobalExceptionHandler` 转换：业务异常记 warn，系统异常记 error 并带堆栈。不要在 Controller 里 try/catch 转 `Result`。
@@ -161,7 +161,8 @@ Controller（@Valid Cmd、@CurrentUser userId）
 - 不建外键，一致性由领域层保证；唯一键前缀 `uk_`，普通索引前缀 `idx_`。
 - 枚举存枚举名（`VARCHAR`），不存序号；布尔用 `BOOLEAN`；小数用 `DECIMAL`，精度与领域层统一的精度一致；时刻存 `DATETIME(3)`，Java 侧用 `Instant`。
 - 小而封闭、不参与查询的多值集合（如伤病）可以存逗号分隔的 `VARCHAR`，编解码统一用 `DelimitedColumns`。
-- 参考数据（食材库等）通过版本化迁移写入（如 `V2__seed_food_catalog.sql`），不在代码里硬编码。
+- 参考数据（食材库、内置方案、餐单模板等）通过版本化迁移写入（如 `V2__seed_food_catalog.sql`），不在代码里硬编码。
+- 领域规则按取值分支的封闭集合（如饮食策略、训练类型、方案目标、身体状态）连同其规则参数定义为领域层枚举，不入库；表里只存枚举名。改这类参数属于改业务规则，先改领域测试。
 - 时区：JDBC URL 使用 `connectionTimeZone=%2B08:00&forceConnectionTimeZoneToSession=true`。用固定偏移而不用 `Asia/Shanghai`，因为 MySQL 未导入时区表时无法识别时区名；中国不实行夏令时，两者等价。
 
 **MyBatis-Flex**

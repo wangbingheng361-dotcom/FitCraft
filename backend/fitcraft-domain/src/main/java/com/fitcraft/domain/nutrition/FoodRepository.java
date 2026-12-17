@@ -1,5 +1,6 @@
 package com.fitcraft.domain.nutrition;
 
+import java.util.Collection;
 import java.util.List;
 
 /**
@@ -17,4 +18,12 @@ public interface FoodRepository {
    * @return 食材列表，没有数据时为空列表.
    */
   List<Food> findEnabled(FoodCategory category);
+
+  /**
+   * 按编码批量查询食材（含已下架的），用于方案餐单引用的食材.
+   *
+   * @param codes 食材编码.
+   * @return 查到的食材；编码不存在时不返回对应项.
+   */
+  List<Food> findByCodes(Collection<String> codes);
 }

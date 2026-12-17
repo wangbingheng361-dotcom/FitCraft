@@ -1,0 +1,189 @@
+package com.fitcraft.domain.plan;
+
+import static com.fitcraft.domain.training.WorkoutType.CARDIO;
+import static com.fitcraft.domain.training.WorkoutType.CORE;
+import static com.fitcraft.domain.training.WorkoutType.HIIT;
+import static com.fitcraft.domain.training.WorkoutType.LOWER;
+import static com.fitcraft.domain.training.WorkoutType.LOW_CARDIO;
+import static com.fitcraft.domain.training.WorkoutType.REST;
+import static com.fitcraft.domain.training.WorkoutType.STRETCH;
+import static com.fitcraft.domain.training.WorkoutType.UPPER;
+
+import com.fitcraft.domain.body.ActivityLevel;
+import com.fitcraft.domain.body.BodyMeasurement;
+import com.fitcraft.domain.body.BodyProfile;
+import com.fitcraft.domain.body.BodySnapshot;
+import com.fitcraft.domain.body.FitnessCondition;
+import com.fitcraft.domain.body.Gender;
+import com.fitcraft.domain.body.Injury;
+import com.fitcraft.domain.body.MetabolismCalculator;
+import com.fitcraft.domain.body.PersonalInfo;
+import java.math.BigDecimal;
+import java.time.Year;
+import java.util.Set;
+
+/**
+ * 方案测试共用的原型示例人设与内置方案参数，数据取自原型 {@code data.js#PERSONA_PRESETS} 与 {@code BUILTIN_PLANS}.
+ *
+ * @author wbh.
+ * @since 2026/12/16 22:31:10.
+ */
+final class PlanFixtures {
+
+  /** 计算年龄所用的年份，与人设年龄对应. */
+  private static final Year YEAR_2026 = Year.of(2026);
+
+  /** 基础代谢计算. */
+  private static final MetabolismCalculator METABOLISM = new MetabolismCalculator();
+
+  /** 测试辅助类不允许实例化. */
+  private PlanFixtures() {}
+
+  /**
+   * 林晚：27 岁女性、164cm、61.2kg、目标 55kg、轻度活动；TDEE 1844，安全底线 1341.
+   *
+   * @return 身体状况.
+   */
+  static BodySnapshot linWan() {
+    return snapshot(
+        info(Gender.FEMALE, 1999, "164"),
+        "61.2",
+        "55.0",
+        new FitnessCondition(ActivityLevel.LIGHT, Set.of()));
+  }
+
+  /**
+   * 陈浩：32 岁男性、176cm、91.5kg、目标 78kg、膝盖不适；BMI 29.5 大基数，TDEE 2558，安全底线 1860.
+   *
+   * @return 身体状况.
+   */
+  static BodySnapshot chenHao() {
+    return snapshot(
+        info(Gender.MALE, 1994, "176"),
+        "91.5",
+        "78.0",
+        new FitnessCondition(ActivityLevel.LIGHT, Set.of(Injury.KNEE)));
+  }
+
+  /**
+   * 苏禾：24 岁女性、166cm、49.5kg、目标 53kg、中度活动；BMI 18.0 偏瘦，TDEE 1941.
+   *
+   * @return 身体状况.
+   */
+  static BodySnapshot suHe() {
+    return snapshot(
+        info(Gender.FEMALE, 2002, "166"),
+        "49.5",
+        "53.0",
+        new FitnessCondition(ActivityLevel.MODERATE, Set.of()));
+  }
+
+  /**
+   * 28天科学温和减脂：碳水循环、缺口 350、周降 0.45.
+   *
+   * @return 方案参数.
+   */
+  static PlanSettings gentleCut() {
+    return fatLoss(
+        DietStrategy.CARB_CYCLE,
+        350,
+        "0.45",
+        WeeklySchedule.of(UPPER, CARDIO, REST, LOWER, CORE, REST, STRETCH));
+  }
+
+  /**
+   * 28天大基数护膝燃脂：均衡控卡、缺口 450、周降 0.6.
+   *
+   * @return 方案参数.
+   */
+  static PlanSettings kneeSafe() {
+    return fatLoss(
+        DietStrategy.BALANCED,
+        450,
+        "0.6",
+        WeeklySchedule.of(UPPER, LOW_CARDIO, REST, CORE, LOW_CARDIO, REST, STRETCH));
+  }
+
+  /**
+   * 职场30分钟高效塑形：16+8 轻断食、缺口 350、每周两次 HIIT.
+   *
+   * @return 方案参数.
+   */
+  static PlanSettings office30() {
+    return fatLoss(
+        DietStrategy.FASTING_16_8,
+        350,
+        "0.5",
+        WeeklySchedule.of(UPPER, HIIT, REST, LOWER, HIIT, REST, STRETCH));
+  }
+
+  /**
+   * 干净微增肌与线条重塑：干净微盈余，缺口与周降取增肌预设.
+   *
+   * @return 方案参数.
+   */
+  static PlanSettings leanBulk() {
+    return PlanSettings.builder()
+        .goal(PlanGoal.MUSCLE_GAIN)
+        .dietStrategy(DietStrategy.LEAN_SURPLUS)
+        .deficitKcal(-200)
+        .weeklyRateKg(new BigDecimal("-0.2"))
+        .sessionMinutes(45)
+        .schedule(WeeklySchedule.of(UPPER, LOWER, REST, UPPER, LOWER, STRETCH, REST))
+        .build();
+  }
+
+  /**
+   * 构造单次 40 分钟的减脂方案参数.
+   *
+   * @param strategy 饮食策略.
+   * @param deficitKcal 基础缺口，单位 kcal.
+   * @param weeklyRateKg 每周减重字面量，单位 kg.
+   * @param schedule 每周排期.
+   * @return 方案参数.
+   */
+  static PlanSettings fatLoss(
+      DietStrategy strategy, int deficitKcal, String weeklyRateKg, WeeklySchedule schedule) {
+    return PlanSettings.builder()
+        .goal(PlanGoal.FAT_LOSS)
+        .dietStrategy(strategy)
+        .deficitKcal(deficitKcal)
+        .weeklyRateKg(new BigDecimal(weeklyRateKg))
+        .sessionMinutes(40)
+        .schedule(schedule)
+        .build();
+  }
+
+  /**
+   * 构造身体状况.
+   *
+   * @param info 个人基础信息.
+   * @param weightKg 体重字面量，单位 kg.
+   * @param targetWeightKg 目标体重字面量，单位 kg.
+   * @param condition 活动水平与伤病.
+   * @return 身体状况.
+   */
+  private static BodySnapshot snapshot(
+      PersonalInfo info, String weightKg, String targetWeightKg, FitnessCondition condition) {
+    BodyProfile profile =
+        BodyProfile.create(
+            1L,
+            info,
+            new BodyMeasurement(new BigDecimal(weightKg), null, null, null),
+            new BigDecimal(targetWeightKg),
+            condition);
+    return new BodySnapshot(profile, METABOLISM.calculate(profile, YEAR_2026));
+  }
+
+  /**
+   * 构造个人基础信息.
+   *
+   * @param gender 性别.
+   * @param birthYear 出生年份.
+   * @param heightCm 身高字面量，单位 cm.
+   * @return 个人基础信息.
+   */
+  private static PersonalInfo info(Gender gender, int birthYear, String heightCm) {
+    return new PersonalInfo(gender, birthYear, new BigDecimal(heightCm));
+  }
+}

@@ -63,4 +63,26 @@ public final class DelimitedColumns {
     splitToList(column).forEach(name -> result.add(Enum.valueOf(enumType, name)));
     return result;
   }
+
+  /**
+   * 把有序列表拼接为列值，保留原顺序（如每周排期），与 {@link #join} 的排序拼接区分.
+   *
+   * @param values 待拼接的值.
+   * @return 逗号分隔的列值，空列表返回空串.
+   */
+  public static String joinInOrder(List<?> values) {
+    return values.stream().map(String::valueOf).collect(Collectors.joining(DELIMITER));
+  }
+
+  /**
+   * 把列值拆分为有序的枚举列表，保留原顺序.
+   *
+   * @param column 逗号分隔的枚举名，可为 null 或空串.
+   * @param enumType 枚举类型.
+   * @param <E> 枚举类型参数.
+   * @return 枚举列表.
+   */
+  public static <E extends Enum<E>> List<E> splitToEnumList(String column, Class<E> enumType) {
+    return splitToList(column).stream().map(name -> Enum.valueOf(enumType, name)).toList();
+  }
 }

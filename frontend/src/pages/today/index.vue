@@ -1,94 +1,230 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { onShow } from '@dcloudio/uni-app'
+import { BodyErrorCode } from '@/api/body'
+import { ApiError } from '@/api/http'
+import { getToday, updateTodayStatus } from '@/api/plan'
+import type { Readiness, TodayVo } from '@/api/types'
+import { READINESS_OPTIONS, WEEKDAY_LABELS } from '@/constants/labels'
 import { useBodyStore } from '@/stores/body'
 import { showError } from '@/utils/feedback'
 
-const WEEKDAYS = ['日', '一', '二', '三', '四', '五', '六']
+/**
+ * 今日：当日热量与三大营养素目标、四餐预算、训练安排与状态打卡。
+ * 目标全部由后端按方案与当日状态计算；没有方案时后端按默认参数给出目标。
+ */
 
 const body = useBodyStore()
-const metrics = computed(() => body.metrics)
+const today = ref<TodayVo | null>(null)
+const loading = ref(false)
+const saving = ref(false)
 
-const todayText = computed(() => {
-  const now = new Date()
-  return `${now.getMonth() + 1}月${now.getDate()}日 · 星期${WEEKDAYS[now.getDay()]}`
+const metrics = computed(() => body.metrics)
+const targets = computed(() => today.value?.targets ?? null)
+const missingProfile = computed(() => body.missingProfile)
+
+const dateText = computed(() => {
+  if (!today.value) {
+    return ''
+  }
+  const [, month, day] = today.value.date.split('-').map(Number)
+  return `${month}月${day}日 · ${WEEKDAY_LABELS[today.value.targets.dayOfWeek]}`
 })
+
+const workoutChanged = computed(
+  () =>
+    targets.value !== null &&
+    targets.value.recommendedWorkout.type !== targets.value.scheduledWorkout.type,
+)
+
+const hasWorkout = computed(
+  () => targets.value !== null && targets.value.recommendedWorkout.type !== 'REST',
+)
 
 onShow(() => {
-  body.refresh().catch(showError)
+  load()
 })
+
+async function load(): Promise<void> {
+  loading.value = true
+  try {
+    await body.refresh()
+    if (body.missingProfile) {
+      today.value = null
+      return
+    }
+    today.value = await getToday()
+  } catch (error) {
+    if (error instanceof ApiError && error.code === BodyErrorCode.PROFILE_NOT_FOUND) {
+      today.value = null
+      return
+    }
+    showError(error)
+  } finally {
+    loading.value = false
+  }
+}
+
+async function saveStatus(readiness: Readiness, workoutDone: boolean): Promise<void> {
+  if (saving.value) {
+    return
+  }
+  saving.value = true
+  try {
+    today.value = await updateTodayStatus({ readiness, workoutDone })
+  } catch (error) {
+    showError(error)
+  } finally {
+    saving.value = false
+  }
+}
+
+function selectReadiness(readiness: Readiness): void {
+  if (today.value && today.value.readiness !== readiness) {
+    saveStatus(readiness, today.value.workoutDone)
+  }
+}
+
+function toggleWorkoutDone(): void {
+  if (today.value) {
+    saveStatus(today.value.readiness, !today.value.workoutDone)
+  }
+}
 
 function goBody(): void {
   uni.switchTab({ url: '/pages/body/index' })
+}
+
+function goPlan(): void {
+  uni.switchTab({ url: '/pages/plan/index' })
 }
 </script>
 
 <template>
   <view class="page">
     <view class="greeting">
-      <text class="greeting-date">{{ todayText }}</text>
+      <text class="greeting-date">{{ dateText }}</text>
       <text class="greeting-title">今天也轻一点</text>
     </view>
 
-    <view v-if="body.missingProfile" class="card">
+    <view v-if="missingProfile" class="card">
       <text class="card-title">先完善身体档案</text>
       <text class="card-desc">填写身高、体重和活动水平后，为你计算每日热量预算与饮水目标。</text>
       <button class="btn btn-primary btn-block onboarding-btn" @tap="goBody">去填写</button>
     </view>
 
-    <template v-else-if="metrics">
+    <template v-else-if="today && targets">
       <view class="card hero">
-        <text class="hero-label">每日维持热量 TDEE</text>
+        <view class="hero-top">
+          <text class="hero-label">今日目标摄入</text>
+          <text class="hero-tag">{{ targets.dietTag }}</text>
+        </view>
         <view class="hero-value">
-          <text class="hero-num">{{ metrics.tdeeKcal }}</text>
+          <text class="hero-num">{{ targets.targetKcal }}</text>
           <text class="hero-unit">kcal</text>
         </view>
-        <text class="hero-note">减脂期每日摄入不低于安全下限 {{ metrics.safeMinKcal }} kcal</text>
-      </view>
-
-      <view class="grid">
-        <view class="card stat">
-          <text class="stat-label">基础代谢 BMR</text>
-          <view class="stat-line">
-            <text class="stat-value">{{ metrics.bmrKcal }}</text>
-            <text class="stat-unit">kcal</text>
-          </view>
-        </view>
-        <view class="card stat">
-          <text class="stat-label">BMI</text>
-          <view class="stat-line">
-            <text class="stat-value">{{ metrics.bmi }}</text>
-            <text class="tag tag-brand">{{ metrics.bmiLevelLabel }}</text>
-          </view>
-        </view>
-        <view class="card stat">
-          <text class="stat-label">饮水目标</text>
-          <view class="stat-line">
-            <text class="stat-value">{{ metrics.targetWaterMl }}</text>
-            <text class="stat-unit">ml</text>
-          </view>
-        </view>
-        <view class="card stat">
-          <text class="stat-label">理想体重</text>
-          <view class="stat-line">
-            <text class="stat-value">{{ metrics.idealWeightMinKg }}–{{ metrics.idealWeightMaxKg }}</text>
-            <text class="stat-unit">kg</text>
-          </view>
+        <text class="hero-note">
+          {{ targets.dayDeficitKcal >= 0 ? `热量缺口 ${targets.dayDeficitKcal}` : `热量盈余 ${-targets.dayDeficitKcal}` }} kcal
+          <template v-if="targets.extraBurnKcal > 0"> · 已计入训练消耗 {{ targets.extraBurnKcal }} kcal</template>
+        </text>
+        <view class="hero-plan" @tap="goPlan">
+          <text v-if="today.plan">
+            {{ today.plan.name }} · 第 {{ today.plan.currentWeek }}/{{ today.plan.durationWeeks }} 周
+          </text>
+          <text v-else>还没有启用方案，当前按默认温和缺口计算 · 去选方案 ›</text>
         </view>
       </view>
 
-      <view v-if="metrics.waistHipRiskHigh" class="alert alert-amber">
-        腰臀比 {{ metrics.waistHipRatio }} 偏高，内脏脂肪风险较大，建议优先控制精制碳水并保持规律有氧。
+      <view v-if="targets.adjustmentNote" class="alert alert-amber">{{ targets.adjustmentNote }}</view>
+
+      <view class="macros card">
+        <view class="macro">
+          <text class="macro-value">{{ targets.proteinG }}g</text>
+          <text class="macro-label">蛋白质</text>
+        </view>
+        <view class="macro">
+          <text class="macro-value">{{ targets.carbsG }}g</text>
+          <text class="macro-label">碳水</text>
+        </view>
+        <view class="macro">
+          <text class="macro-value">{{ targets.fatG }}g</text>
+          <text class="macro-label">脂肪</text>
+        </view>
+        <view class="macro">
+          <text class="macro-value">{{ targets.fiberG }}g</text>
+          <text class="macro-label">膳食纤维</text>
+        </view>
+      </view>
+
+      <view class="sec-bar">今日状态</view>
+      <view class="card">
+        <view class="chips">
+          <view
+            v-for="option in READINESS_OPTIONS"
+            :key="option.value"
+            class="chip"
+            :class="{ on: today.readiness === option.value }"
+            @tap="selectReadiness(option.value)"
+          >
+            {{ option.label }}
+          </view>
+        </view>
+        <text class="card-desc status-desc">疲惫或生理期时会自动回调热量缺口，并把训练换成拉伸恢复。</text>
+      </view>
+
+      <view class="sec-bar">今日训练</view>
+      <view class="card">
+        <view class="workout-head">
+          <text class="card-title">{{ targets.recommendedWorkout.label }}</text>
+          <text v-if="workoutChanged" class="tag tag-amber">原计划 {{ targets.scheduledWorkout.label }}</text>
+        </view>
+        <text class="card-desc">{{ targets.recommendedWorkout.focus }}</text>
+        <template v-if="hasWorkout">
+          <text class="card-desc">
+            约 {{ targets.recommendedWorkout.durationMinutes }} 分钟 · 消耗约
+            {{ targets.recommendedWorkout.energyKcal }} kcal
+          </text>
+          <button
+            class="btn btn-block done-btn"
+            :class="today.workoutDone ? 'btn-soft' : 'btn-primary'"
+            :disabled="saving"
+            @tap="toggleWorkoutDone"
+          >
+            {{ today.workoutDone ? '已完成 · 点击撤销' : '完成训练打卡' }}
+          </button>
+        </template>
+      </view>
+
+      <view class="sec-bar">四餐热量预算</view>
+      <view class="budgets">
+        <view v-for="budget in targets.mealBudgets" :key="budget.slot" class="card budget">
+          <text class="budget-slot">{{ budget.slotLabel }}</text>
+          <text class="budget-kcal">{{ budget.energyKcal }}</text>
+          <text class="budget-unit">kcal</text>
+        </view>
+      </view>
+
+      <view v-if="metrics" class="card metrics">
+        <view class="metric">
+          <text class="metric-label">TDEE</text>
+          <text class="metric-value">{{ metrics.tdeeKcal }}</text>
+        </view>
+        <view class="metric">
+          <text class="metric-label">安全下限</text>
+          <text class="metric-value">{{ metrics.safeMinKcal }}</text>
+        </view>
+        <view class="metric">
+          <text class="metric-label">BMI</text>
+          <text class="metric-value">{{ metrics.bmi }}</text>
+        </view>
+        <view class="metric">
+          <text class="metric-label">饮水 ml</text>
+          <text class="metric-value">{{ metrics.targetWaterMl }}</text>
+        </view>
       </view>
     </template>
 
-    <view v-else-if="body.loading" class="empty">加载中…</view>
-
-    <view class="sec-bar">今日安排</view>
-    <view class="card">
-      <text class="card-title">训练与三餐打卡</text>
-      <text class="card-desc">「方案」模块上线后，这里会展示今天的训练、三餐计划与完成进度。</text>
-    </view>
+    <view v-else-if="loading" class="empty">加载中…</view>
   </view>
 </template>
 
@@ -100,6 +236,7 @@ function goBody(): void {
 }
 
 .greeting-date {
+  min-height: 34rpx;
   font-size: 24rpx;
   color: var(--ink-3);
 }
@@ -120,9 +257,23 @@ function goBody(): void {
   color: #ffffff;
 }
 
+.hero-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
 .hero-label {
   font-size: 24rpx;
   opacity: 0.85;
+}
+
+.hero-tag {
+  padding: 4rpx 14rpx;
+  border-radius: 8rpx;
+  background: rgba(255, 255, 255, 0.18);
+  font-size: 21rpx;
+  font-weight: 600;
 }
 
 .hero-value {
@@ -147,36 +298,88 @@ function goBody(): void {
   opacity: 0.85;
 }
 
-.grid {
+.hero-plan {
+  margin-top: 18rpx;
+  padding-top: 16rpx;
+  border-top: 1px solid rgba(255, 255, 255, 0.25);
+  font-size: 23rpx;
+  font-weight: 600;
+}
+
+.macros,
+.metrics {
   display: flex;
-  flex-wrap: wrap;
   justify-content: space-between;
 }
 
-.stat {
-  width: calc(50% - 10rpx);
-  box-sizing: border-box;
+.macro,
+.metric {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
 }
 
-.stat-label {
+.macro-value {
+  font-size: 32rpx;
+  font-weight: 700;
+}
+
+.macro-label,
+.metric-label {
+  margin-top: 4rpx;
+  font-size: 21rpx;
+  color: var(--ink-3);
+}
+
+.metric-value {
+  margin-top: 4rpx;
+  font-size: 27rpx;
+  font-weight: 600;
+}
+
+.status-desc {
+  margin-top: 16rpx;
+}
+
+.workout-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.done-btn {
+  margin-top: 20rpx;
+}
+
+.budgets {
+  display: flex;
+  justify-content: space-between;
+  gap: 12rpx;
+}
+
+.budget {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding-left: 0;
+  padding-right: 0;
+}
+
+.budget-slot {
   font-size: 22rpx;
   color: var(--ink-3);
 }
 
-.stat-line {
-  display: flex;
-  align-items: center;
-  margin-top: 10rpx;
-}
-
-.stat-value {
-  font-size: 36rpx;
+.budget-kcal {
+  margin-top: 6rpx;
+  font-size: 32rpx;
   font-weight: 700;
-  margin-right: 10rpx;
 }
 
-.stat-unit {
-  font-size: 22rpx;
+.budget-unit {
+  font-size: 20rpx;
   color: var(--ink-3);
 }
 </style>

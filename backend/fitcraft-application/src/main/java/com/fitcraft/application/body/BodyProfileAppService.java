@@ -4,6 +4,7 @@ import com.fitcraft.domain.body.BodyErrorCode;
 import com.fitcraft.domain.body.BodyMeasurement;
 import com.fitcraft.domain.body.BodyProfile;
 import com.fitcraft.domain.body.BodyProfileRepository;
+import com.fitcraft.domain.body.BodySnapshot;
 import com.fitcraft.domain.body.FitnessCondition;
 import com.fitcraft.domain.body.MetabolismCalculator;
 import com.fitcraft.domain.body.PersonalInfo;
@@ -17,7 +18,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * 身体档案用例：查看、建档/修改档案，以及计算基础代谢指标.
+ * 身体档案用例：查看、建档/修改档案，计算基础代谢指标，并向方案等下游用例提供身体状况.
  *
  * @author wbh.
  * @since 2026/12/15 05:38:52.
@@ -83,8 +84,19 @@ public class BodyProfileAppService {
    * @throws BusinessException 用户尚未建档时，错误码为 PROFILE_NOT_FOUND.
    */
   public BodyMetricsVo getMetrics(Long userId) {
+    return bodyAssembler.toVo(loadSnapshot(userId).metrics());
+  }
+
+  /**
+   * 加载当前用户的身体状况（档案与按当前年份推算的代谢指标），供方案等下游用例计算目标.
+   *
+   * @param userId 当前用户 id.
+   * @return 身体状况.
+   * @throws BusinessException 用户尚未建档时，错误码为 PROFILE_NOT_FOUND.
+   */
+  public BodySnapshot loadSnapshot(Long userId) {
     BodyProfile profile = loadProfile(userId);
-    return bodyAssembler.toVo(metabolismCalculator.calculate(profile, Year.now(clock)));
+    return new BodySnapshot(profile, metabolismCalculator.calculate(profile, Year.now(clock)));
   }
 
   /**
