@@ -17,7 +17,9 @@
 - [x] 前端重新执行 `npm install`（迁移文件夹后 `node_modules` 没有复制）
 - [x] 配置远程仓库并推送 `main`
 - [ ] 在微信开发者工具里跑通 `mp-weixin`：底部导航、接口请求、食材图片、表单选择器、方案页（分段切换、排期选择器、确认弹窗）、今日页打卡与饮水、训练跟练页、保存档案后的训练安全提示弹窗、饮食页（周历横滑、底部弹层与遮罩、搜索输入框、对冲滑块 `slider`、恢复确认弹窗），记录与 H5 的差异
-- [ ] 接入真实微信登录：`manifest.json` 填 AppID，后端通过环境变量注入 AppID / AppSecret，确认非 dev 环境的登录桩是关闭的
+- [ ] 接入真实微信登录：AppID 已填、云托管已注入 AppID / AppSecret、生产登录桩关闭（假 code 返回微信 40029，凭据已校验）；剩在微信开发者工具和真机上用真实 code 走通登录与各页面请求
+- [ ] 小程序后台把「基础库最低版本」设为 2.23.0 及以上（`wx.cloud.callContainer` 的要求）
+- [ ] 云托管最少实例数为 0 时，冷启动（Spring Boot 约 13 秒）可能超过 callContainer 的 15 秒上限：前端已对 GET 与登录重试一次；上线前评估把最少实例数设为 1（会产生常驻费用），并评估在服务设置里关闭公网访问（只给小程序用时官方建议关闭）
 - [ ] 持续集成：提交和合并请求时执行 `mvn verify` 与 `npm run type-check`（平台待定）
 - [ ] 集成测试：用 Testcontainers 启动 MySQL，覆盖 Flyway 迁移、各仓储读写、会话过期与吊销，并在 AGENTS.md §12 补充运行方式
 - [ ] 前端规范机检：ESLint + Prettier（目前只有 `vue-tsc` 类型检查）
@@ -105,7 +107,7 @@
 
 ## P3 上线准备
 
-- [ ] 生产后端使用 HTTPS 域名，在小程序后台配置 request 合法域名，替换 `frontend/.env.production`
+- [x] 小程序访问生产后端：改用 `wx.cloud.callContainer` 走云托管内网链路，不再需要备案域名和 request 合法域名（`frontend/.env.production`）
 - [ ] 食材图片迁到 CDN 或对象存储，主包保持在 2 MB 以内
 - [ ] 小程序隐私保护指引与隐私授权（涉及身高、体重、伤病等身体数据）
 - [ ] 账号注销与个人数据删除

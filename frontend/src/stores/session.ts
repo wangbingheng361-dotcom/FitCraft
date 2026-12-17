@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia'
 import { wechatLogin, logout as logoutApi } from '@/api/auth'
-import { ApiError } from '@/api/http'
+import { ApiError, NETWORK_ERROR } from '@/api/http'
+import type { LoginVo } from '@/api/types'
 import { clearToken, getToken, setToken } from '@/utils/token'
 
 /** 进行中的登录，保证并发请求只触发一次 wx.login. */
@@ -25,6 +26,21 @@ function obtainLoginCode(): Promise<string> {
   // #endif
 }
 
+/**
+ * 换取会话令牌；网络失败时用新的 code 再试一次（code 只能用一次，超时的请求可能已被后端消费），
+ * 覆盖云托管实例从 0 扩容时首个请求超时的情况.
+ */
+async function loginWithRetry(): Promise<LoginVo> {
+  try {
+    return await wechatLogin(await obtainLoginCode())
+  } catch (e) {
+    if (e instanceof ApiError && e.code === NETWORK_ERROR) {
+      return wechatLogin(await obtainLoginCode())
+    }
+    throw e
+  }
+}
+
 export const useSessionStore = defineStore('session', {
   state: () => ({
     token: getToken(),
@@ -37,7 +53,7 @@ export const useSessionStore = defineStore('session', {
     /** 登录并保存令牌；并发调用共用同一次登录. */
     login(): Promise<void> {
       pendingLogin ??= (async () => {
-        const vo = await wechatLogin(await obtainLoginCode())
+        const vo = await loginWithRetry()
         setToken(vo.token)
         this.token = vo.token
         this.userId = vo.userId

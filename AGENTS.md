@@ -233,13 +233,14 @@ mvn verify           # 编译 + Spotless 检查 + Checkstyle + 单元测试 + �
 ## 14. 前端约定（`frontend/`）
 
 - 结构：`src/api`（`http.ts` 请求封装、`types.ts` 接口类型、按上下文分文件的接口函数）、`src/stores`（Pinia）、`src/pages/<tab>/index.vue`、`src/constants`（枚举文案）、`src/utils`、`src/static`。
-- 页面不直接调用 `uni.request`，一律走 `api/http.ts` 的 `request<T>`：它负责附加 Bearer 令牌、拆开 `Result`、没有令牌时先登录、遇到 401 重新登录并重试一次，失败抛 `ApiError(code, message)`。
+- 页面不直接调用 `uni.request` 或 `wx.cloud.callContainer`，一律走 `api/http.ts` 的 `request<T>`：它负责选择传输方式、附加 Bearer 令牌、拆开 `Result`、没有令牌时先登录、遇到 401 重新登录并重试一次，失败抛 `ApiError(code, message)`。GET 遇到网络失败重试一次，写请求不重试；登录遇到网络失败用新的 `wx.login` code 重试一次（code 只能用一次）。
+- 传输方式：小程序端配置了 `VITE_CLOUDRUN_ENV` 与 `VITE_CLOUDRUN_SERVICE` 时经 `wx.cloud.callContainer` 访问微信云托管（微信内网链路，无需配置服务器域名，超时上限 15 秒，要求基础库 ≥ 2.23.0），否则用 `uni.request`；H5 始终用相对路径。
 - `types.ts` 与后端 Vo / Cmd 一一对应；后端结果码用具名常量（如 `BodyErrorCode.PROFILE_NOT_FOUND`），不写裸数字。
 - **前端不做业务计算**：代谢指标、份量营养、方案安全校验等都由后端领域层算好下发，前端只负责展示和交互。
 - 样式：设计令牌是 `App.vue` 里 `page` 上的 CSS 变量（取自原型），页面样式只引用变量；尺寸用 `rpx`；页面样式加 `scoped`。
 - 平台差异用 uni-app 条件编译（`// #ifdef MP-WEIXIN`），不在运行时判断平台。
 - 小程序主包上限 2 MB：静态图片控制体积，食材图片上线前迁到 CDN。
-- 环境变量：`VITE_API_BASE_URL`（后端地址，H5 开发经 Vite 代理转发）、`VITE_DEV_LOGIN_CODE`（H5 开发登录用，只对后端登录桩有效）。生产地址必须是小程序后台配置的 HTTPS 合法域名。
+- 环境变量：`VITE_CLOUDRUN_ENV` / `VITE_CLOUDRUN_SERVICE`（云托管环境 ID 与服务名，生产构建使用）、`VITE_API_BASE_URL`（不走云托管时的后端地址，H5 开发经 Vite 代理转发；小程序直连时必须是小程序后台配置的 HTTPS 合法域名）、`VITE_DEV_LOGIN_CODE`（H5 开发登录用，只对后端登录桩有效）。开发期要让小程序连云托管，把前两项写进不提交的 `.env.development.local`。
 - 命令：`npm run dev:h5`（浏览器调试）、`npm run dev:mp-weixin`（产物在 `dist/dev/mp-weixin`，用微信开发者工具导入）、`npm run build:mp-weixin`、`npm run type-check`。小程序 AppID 填在 `src/manifest.json` 的 `mp-weixin.appid`。
 
 ## 15. 限界上下文与原型规则

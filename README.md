@@ -28,7 +28,9 @@ npm install
 npm run dev:h5
 ```
 
-小程序调试：`npm run dev:mp-weixin`，用微信开发者工具导入 `frontend/dist/dev/mp-weixin`。真实微信登录需要在 `frontend/src/manifest.json` 填 AppID，并通过环境变量 `FITCRAFT_WECHAT_APP_ID`、`FITCRAFT_WECHAT_APP_SECRET` 给后端配置凭据。
+小程序调试：`npm run dev:mp-weixin`，用微信开发者工具导入 `frontend/dist/dev/mp-weixin`，请求本地后端（开发者工具里需勾选「不校验合法域名」）。
+
+小程序生产包：`npm run build:mp-weixin`，导入 `frontend/dist/build/mp-weixin`。生产包经 `wx.cloud.callContainer` 访问微信云托管（环境 ID 与服务名见 `frontend/.env.production`），无需配置服务器域名；小程序后台「设置 → 功能设置 → 基础库最低版本」须设为 2.23.0 及以上。AppID 已填在 `frontend/src/manifest.json`。
 
 ## 容器构建（微信云托管）
 
