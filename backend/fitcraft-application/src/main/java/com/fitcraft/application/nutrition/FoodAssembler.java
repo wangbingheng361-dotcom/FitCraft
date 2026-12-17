@@ -1,7 +1,10 @@
 package com.fitcraft.application.nutrition;
 
+import com.fitcraft.domain.nutrition.CustomFoodSpec;
 import com.fitcraft.domain.nutrition.Food;
+import com.fitcraft.domain.nutrition.Macronutrients;
 import com.fitcraft.domain.nutrition.NutritionFacts;
+import java.math.BigDecimal;
 import java.util.List;
 import org.mapstruct.Mapper;
 import org.mapstruct.Mapping;
@@ -44,6 +47,27 @@ public interface FoodAssembler {
    * @return 食材视图列表.
    */
   List<FoodVo> toVos(List<Food> foods);
+
+  /**
+   * 入参转为自定义食材内容：能量按单位换算成千卡，未填的膳食纤维按 0 计；取值范围由领域层校验.
+   *
+   * @param cmd 新建或修改自定义食材的入参.
+   * @return 自定义食材内容.
+   */
+  default CustomFoodSpec toSpec(SaveCustomFoodCmd cmd) {
+    Macronutrients macros = new Macronutrients(cmd.getProteinG(), cmd.getCarbsG(), cmd.getFatG());
+    BigDecimal fiber = cmd.getFiberG() == null ? BigDecimal.ZERO : cmd.getFiberG();
+    NutritionFacts per100g =
+        new NutritionFacts(
+            cmd.getEnergyUnit().toKcal(cmd.getEnergy()), macros, fiber, cmd.getSodiumMg());
+    return new CustomFoodSpec(
+        cmd.getName(),
+        cmd.getSwapGroup(),
+        per100g,
+        cmd.getGlycemicIndex(),
+        cmd.getDefaultGrams(),
+        cmd.getHandPortion());
+  }
 
   /**
    * 营养成分转视图，三大营养素拍平.

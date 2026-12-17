@@ -138,7 +138,7 @@ public class DietDayAppService {
   @Transactional(rollbackFor = Exception.class)
   public DietDayVo saveDay(Long userId, LocalDate date, SaveDietDayCmd cmd) {
     LocalDate today = checkInCurrentWeek(date);
-    List<Meal> meals = toMeals(cmd);
+    List<Meal> meals = toMeals(userId, cmd);
     return edit(userId, date, today, (day, targets) -> day.update(meals));
   }
 
@@ -159,7 +159,7 @@ public class DietDayAppService {
             .filter(candidate -> candidate.code().equals(inspirationCode))
             .findFirst()
             .orElseThrow(() -> new BusinessException(NutritionErrorCode.INSPIRATION_NOT_FOUND));
-    Meal meal = inspiration.toMeal(foodsByCode(codesOf(inspiration.portions())));
+    Meal meal = inspiration.toMeal(foodsByCode(userId, codesOf(inspiration.portions())));
     return edit(userId, date, today, (day, targets) -> day.replaceMeal(meal));
   }
 
@@ -176,7 +176,7 @@ public class DietDayAppService {
   public DietDayVo applyFix(Long userId, LocalDate date, DietAlertCode alertCode) {
     LocalDate today = checkInCurrentWeek(date);
     alertCode.checkAddFoods();
-    Map<String, Food> foods = foodsByCode(codesOf(alertCode.getFixItems()));
+    Map<String, Food> foods = foodsByCode(userId, codesOf(alertCode.getFixItems()));
     List<MealItem> portions =
         alertCode.getFixItems().stream()
             .map(portion -> MealItem.of(requireFood(foods, portion.foodCode()), portion.grams()))
@@ -360,12 +360,14 @@ public class DietDayAppService {
   /**
    * 入参解析为各餐：食材批量查询一次，克重由领域层校验.
    *
+   * @param userId 当前用户 id；别人的自定义食材视为不存在.
    * @param cmd 保存餐单的入参.
    * @return 各餐.
    */
-  private List<Meal> toMeals(SaveDietDayCmd cmd) {
+  private List<Meal> toMeals(Long userId, SaveDietDayCmd cmd) {
     Map<String, Food> foods =
         foodsByCode(
+            userId,
             cmd.getMeals().stream()
                 .flatMap(meal -> meal.getItems().stream())
                 .map(DietItemCmd::getFoodCode)
@@ -382,13 +384,15 @@ public class DietDayAppService {
   }
 
   /**
-   * 按编码批量查询食材.
+   * 按编码批量查询用户能用的食材：系统食材与本人的自定义食材（含已下架的，已记录的餐单仍要能保存），别人的自定义食材不返回.
    *
+   * @param userId 当前用户 id.
    * @param codes 食材编码.
    * @return 食材，按编码索引.
    */
-  private Map<String, Food> foodsByCode(Collection<String> codes) {
+  private Map<String, Food> foodsByCode(Long userId, Collection<String> codes) {
     return foodRepository.findByCodes(codes).stream()
+        .filter(food -> food.isVisibleTo(userId))
         .collect(Collectors.toMap(Food::getCode, Function.identity()));
   }
 

@@ -146,6 +146,7 @@ public interface DietAssembler {
   @Mapping(target = "foodCode", source = "food.code")
   @Mapping(target = "foodName", source = "food.name")
   @Mapping(target = "handPortion", source = "food.handPortion")
+  @Mapping(target = "custom", source = "food.custom")
   SwapOptionVo toSwapVo(SwapOption option);
 
   /**

@@ -46,19 +46,21 @@ public class DietReferenceQueryService {
   /**
    * 为一份食材找等值替换.
    *
+   * @param userId 当前用户 id；候选含本人的自定义食材.
    * @param foodCode 要替换的食材编码.
    * @param grams 当前克重，单位 g.
    * @return 候选，最多 6 个.
    * @throws BusinessException 食材不存在（4002）或克重超出范围（4003）时.
    */
-  public List<SwapOptionVo> findSwaps(String foodCode, int grams) {
+  public List<SwapOptionVo> findSwaps(Long userId, String foodCode, int grams) {
     Food food =
         foodRepository.findByCodes(List.of(foodCode)).stream()
+            .filter(candidate -> candidate.isVisibleTo(userId))
             .findFirst()
             .orElseThrow(() -> new BusinessException(NutritionErrorCode.FOOD_NOT_FOUND));
     MealItem current = MealItem.of(food, grams);
     return dietAssembler.toSwapVos(
-        smartSwapFinder.findSwaps(current, foodRepository.findEnabled(null)));
+        smartSwapFinder.findSwaps(current, foodRepository.findVisibleTo(userId, null)));
   }
 
   /**

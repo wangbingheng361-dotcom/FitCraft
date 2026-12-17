@@ -1,6 +1,8 @@
 package com.fitcraft.application.nutrition;
 
 import static com.fitcraft.application.nutrition.DietTestFixtures.FOODS_BY_CODE;
+import static com.fitcraft.application.nutrition.DietTestFixtures.OTHER_USER_ID;
+import static com.fitcraft.application.nutrition.DietTestFixtures.customMeatballs;
 import static com.fitcraft.application.nutrition.DietTestFixtures.foods;
 import static com.fitcraft.application.plan.PlanTestFixtures.CLOCK;
 import static com.fitcraft.application.plan.PlanTestFixtures.TODAY;
@@ -195,6 +197,28 @@ class DietDayAppServiceTest {
                     DietMealCmd.builder()
                         .slot(MealSlot.LUNCH)
                         .items(List.of(new DietItemCmd("unicorn_meat", 100)))
+                        .build()))
+            .build();
+
+    assertThatThrownBy(() -> service.saveDay(USER_ID, WEDNESDAY, cmd))
+        .isInstanceOfSatisfying(
+            BusinessException.class,
+            e -> assertThat(e.getErrorCode()).isEqualTo(NutritionErrorCode.FOOD_NOT_FOUND));
+    verify(dietDayRepository, never()).save(any());
+  }
+
+  /** 入参里有别人的自定义食材：按不存在处理，不保存. */
+  @Test
+  void saveDay_otherUsersCustomFood_throwsFoodNotFound() {
+    when(foodRepository.findByCodes(anyCollection()))
+        .thenReturn(List.of(customMeatballs(OTHER_USER_ID)));
+    SaveDietDayCmd cmd =
+        SaveDietDayCmd.builder()
+            .meals(
+                List.of(
+                    DietMealCmd.builder()
+                        .slot(MealSlot.LUNCH)
+                        .items(List.of(new DietItemCmd("c_meatballs", 120)))
                         .build()))
             .build();
 

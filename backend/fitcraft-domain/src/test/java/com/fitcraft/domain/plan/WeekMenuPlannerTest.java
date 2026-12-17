@@ -16,7 +16,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
 
 import com.fitcraft.domain.body.BodySnapshot;
+import com.fitcraft.domain.nutrition.DietAlertLevel;
 import com.fitcraft.domain.nutrition.DietEvaluator;
+import com.fitcraft.domain.nutrition.DietTargets;
 import com.fitcraft.domain.nutrition.Food;
 import com.fitcraft.domain.nutrition.FoodCatalogFixtures;
 import com.fitcraft.domain.nutrition.FoodCategory;
@@ -29,6 +31,7 @@ import com.fitcraft.domain.nutrition.NutritionFacts;
 import com.fitcraft.domain.nutrition.SwapGroup;
 import java.math.BigDecimal;
 import java.time.DayOfWeek;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
@@ -38,9 +41,9 @@ import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 
 /**
- * {@link WeekMenuPlanner} 的模板选择、克重缩放、安全下限兜底、低钠版切换与备餐汇总测试.
+ * {@link WeekMenuPlanner} 的模板选择、克重缩放、加餐补量、安全下限兜底、低钠版切换与备餐汇总测试.
  *
- * <p>模板选择与缩放口径取自原型 engine.js#buildWeekMealsForPlan；缩放上限、安全下限兜底与低钠版切换和原型不同，见被测类注释.
+ * <p>模板选择与缩放口径取自原型 engine.js#buildWeekMealsForPlan；缩放上限、加餐补量、安全下限兜底与低钠版切换和原型不同，见被测类注释.
  *
  * @author wbh.
  * @since 2026/12/16 22:44:30.
@@ -65,22 +68,25 @@ class WeekMenuPlannerTest {
   /** 黑咖啡：3 kcal/100g，属于外食饮品，不缩放也不进备餐清单. */
   private static final Food COFFEE = food("black_coffee", FoodCategory.DINING, 3);
 
-  /** 测试食材索引. */
+  /** 测试食材索引：上面 6 种只关心能量的食材，加上种子数据里的 5 种加餐食材. */
   private static final Map<String, Food> FOODS =
-      Stream.of(RICE, CHICKEN, EGG, BROCCOLI, OIL, COFFEE)
+      Stream.concat(
+              Stream.of(RICE, CHICKEN, EGG, BROCCOLI, OIL, COFFEE),
+              Stream.of("greek_yogurt", "oats", "whey_protein", "blueberry", "mixed_nuts")
+                  .map(FoodCatalogFixtures::food))
           .collect(Collectors.toMap(Food::getCode, Function.identity()));
 
-  /** 模板热量约 757 kcal 的搭配：林晚训练日放大到上限 2 倍后约 1485 kcal，不低于她的安全下限 1341. */
+  /** 模板热量约 785 kcal 的搭配：林晚训练日目标 1594，放大到上限 2 倍后 1543 kcal，不低于目标的 95%，不需要加餐. */
   private static final List<MealTemplateItem> CAPPED_DAY =
       List.of(
           new MealTemplateItem(MealSlot.BREAKFAST, "black_coffee", 350),
-          new MealTemplateItem(MealSlot.BREAKFAST, "boiled_egg", 100),
+          new MealTemplateItem(MealSlot.BREAKFAST, "boiled_egg", 120),
           new MealTemplateItem(MealSlot.LUNCH, "brown_rice", 200),
           new MealTemplateItem(MealSlot.LUNCH, "chicken_breast", 200),
           new MealTemplateItem(MealSlot.LUNCH, "olive_oil", 6),
           new MealTemplateItem(MealSlot.DINNER, "broccoli", 150));
 
-  /** 模板热量约 547 kcal 的小份搭配：放大到上限 2 倍后只有 1065 kcal，仍低于林晚的安全下限 1341. */
+  /** 模板热量约 547 kcal 的小份搭配：放大到上限 2 倍后只有 1065 kcal，远低于林晚训练日目标 1594 的 95%（1515 kcal）. */
   private static final List<MealTemplateItem> TINY_DAY =
       List.of(
           new MealTemplateItem(MealSlot.BREAKFAST, "black_coffee", 350),
@@ -141,7 +147,7 @@ class WeekMenuPlannerTest {
         .containsExactly(BULK_DAY, BULK_DAY, TRAIN_B, BULK_DAY, BULK_DAY, TRAIN_B, TRAIN_B);
   }
 
-  /** 放大受 2 倍上限约束（周一 1594 / 757 ≈ 2.11）并按 10g 取整，最少 10g；黑咖啡这类零卡饮品保持原克重. */
+  /** 放大受 2 倍上限约束（周一 1594 / 785 ≈ 2.03）并按 10g 取整，最少 10g；黑咖啡这类零卡饮品保持原克重. */
   @Test
   void plan_smallTemplate_scalesUpToCapAndRoundsToTenGrams() {
     WeekMenu menu =
@@ -153,31 +159,54 @@ class WeekMenuPlannerTest {
         .extracting(item -> item.food().getCode(), MealItem::grams)
         .containsExactly(
             tuple("black_coffee", 350),
-            tuple("boiled_egg", 200),
+            tuple("boiled_egg", 240),
             tuple("brown_rice", 400),
             tuple("chicken_breast", 400),
             tuple("olive_oil", 10),
             tuple("broccoli", 300));
-    assertThat(menu.days().getFirst().energyKcal()).isEqualTo(1485);
+    assertThat(menu.days().getFirst().energyKcal()).isEqualTo(1543);
   }
 
-  /** 放大到上限后仍低于安全下限（1065 &lt; 1341）：按餐次顺序给鸡蛋、糙米、鸡胸轮流加 10g，各加 7 次正好补到 1341； 黑咖啡、橄榄油、西兰花不加量. */
+  /**
+   * 放大到上限后仍低于目标的 95%（1065 &lt; 1515）：不再放大克重，按希腊酸奶、燕麦、乳清蛋白、蓝莓、坚果的顺序往加餐里各加一份，加到坚果时为 1615 kcal， 不低于
+   * 1515 后停止.
+   */
   @Test
-  void plan_cappedBelowSafeMin_topsUpStaplesAndProteins() {
-    WeekMenu menu =
-        planner.plan(PlanFixtures.gentleCut(), PlanFixtures.linWan(), sameForAll(TINY_DAY), FOODS);
+  void plan_targetBeyondScaleCap_addsSnackServingsInOrder() {
+    DayMenu monday =
+        planner
+            .plan(PlanFixtures.gentleCut(), PlanFixtures.linWan(), sameForAll(TINY_DAY), FOODS)
+            .day(DayOfWeek.MONDAY);
 
-    assertThat(menu.days().getFirst().meals())
-        .flatExtracting(Meal::items)
+    assertThat(monday.meals().getFirst().items())
+        .extracting(item -> item.food().getCode(), MealItem::grams)
+        .containsExactly(tuple("black_coffee", 350), tuple("boiled_egg", 100));
+    assertThat(monday.meals().get(3).items())
         .extracting(item -> item.food().getCode(), MealItem::grams)
         .containsExactly(
-            tuple("black_coffee", 350),
-            tuple("boiled_egg", 170),
-            tuple("brown_rice", 370),
-            tuple("chicken_breast", 350),
-            tuple("olive_oil", 10),
-            tuple("broccoli", 300));
-    assertThat(menu.days().getFirst().energyKcal()).isEqualTo(1341);
+            tuple("greek_yogurt", 150),
+            tuple("oats", 45),
+            tuple("whey_protein", 30),
+            tuple("blueberry", 80),
+            tuple("mixed_nuts", 20));
+    assertThat(monday.energyKcal()).isEqualTo(1615);
+  }
+
+  /** 加餐里已有的食材增加份数而不是重复列出：模板加餐有希腊酸奶 100g（放大后 200g），加一份后为 350g，再加燕麦、乳清蛋白到 1577 kcal. */
+  @Test
+  void plan_snackAlreadyHasServingFood_addsToSameItem() {
+    var day = new ArrayList<MealTemplateItem>(TINY_DAY);
+    day.add(new MealTemplateItem(MealSlot.SNACK, "greek_yogurt", 100));
+
+    DayMenu monday =
+        planner
+            .plan(PlanFixtures.gentleCut(), PlanFixtures.linWan(), sameForAll(day), FOODS)
+            .day(DayOfWeek.MONDAY);
+
+    assertThat(monday.meals().get(3).items())
+        .extracting(item -> item.food().getCode(), MealItem::grams)
+        .containsExactly(tuple("greek_yogurt", 350), tuple("oats", 45), tuple("whey_protein", 30));
+    assertThat(monday.energyKcal()).isEqualTo(1577);
   }
 
   /**
@@ -298,26 +327,51 @@ class WeekMenuPlannerTest {
     }
   }
 
-  /** 体重达到建档上限 250kg 时，各方案都放大到上限 2 倍，7 种模板都换成低钠版，钠仍不超过 2200mg. */
+  /** 体重达到建档上限 250kg 时，各方案每天的推荐餐单（放大到上限并加餐后，按需换低钠版）钠都不超过 2200mg. */
   @Test
-  void plan_heaviestBody_usesEveryLowSodiumTemplateWithinLimit() {
-    List<DayMenu> days =
-        BUILTIN_PLANS.stream()
-            .flatMap(settings ->
-                planner
-                    .plan(
-                        settings, PlanFixtures.heaviest(), MealTemplateFixtures.TEMPLATES, CATALOG)
-                    .days()
-                    .stream())
+  void plan_heaviestBody_neverHighSodium() {
+    assertThat(heaviestWeek(MealTemplateFixtures.TEMPLATES))
+        .allSatisfy(
+            day -> assertThat(sodiumOf(day)).isLessThanOrEqualTo(DietEvaluator.SODIUM_ALERT_MG));
+  }
+
+  /** 7 份低钠版本身的余量：体重 250kg、只用低钠版时，各方案每天（覆盖全部 7 种模板）钠也不超过 2200mg. */
+  @Test
+  void plan_heaviestBodyWithLowSodiumOnly_neverHighSodium() {
+    List<MealTemplate> lowSodiumOnly =
+        MealTemplateFixtures.TEMPLATES.stream()
+            .filter(template -> template.variant() == MealTemplateVariant.LOW_SODIUM)
+            .map(template ->
+                new MealTemplate(template.kind(), MealTemplateVariant.STANDARD, template.items()))
             .toList();
 
+    List<DayMenu> days = heaviestWeek(lowSodiumOnly);
+
+    assertThat(days).extracting(DayMenu::template).containsOnly(MealTemplateKind.values());
     assertThat(days)
         .allSatisfy(
             day -> assertThat(sodiumOf(day)).isLessThanOrEqualTo(DietEvaluator.SODIUM_ALERT_MG));
-    assertThat(days)
-        .filteredOn(day -> day.variant() == MealTemplateVariant.LOW_SODIUM)
-        .extracting(DayMenu::template)
-        .containsOnly(MealTemplateKind.values());
+  }
+
+  /**
+   * 体重达到建档上限 250kg 时，2 倍缩放上限远远不够（休息日目标约 4250 kcal），靠加餐补到目标的 95% 以上，各方案每天的饮食评分都没有提醒（不低于下限、
+   * 蛋白不缺、钠不超标）.
+   */
+  @Test
+  void plan_heaviestBody_reachesTargetWithoutAlerts() {
+    BodySnapshot body = PlanFixtures.heaviest();
+    DietEvaluator evaluator = new DietEvaluator();
+    for (PlanSettings settings : BUILTIN_PLANS) {
+      WeekMenu menu = planner.plan(settings, body, MealTemplateFixtures.TEMPLATES, CATALOG);
+
+      assertThat(menu.days())
+          .allSatisfy(day -> {
+            assertThat(day.energyKcal() * 100)
+                .isGreaterThanOrEqualTo(day.targets().targetKcal() * 95);
+            assertThat(evaluator.evaluate(day.meals(), dietTargetsOf(day, body)).status())
+                .isEqualTo(DietAlertLevel.GREEN);
+          });
+    }
   }
 
   /** 目标热量在 0.75~1.45 倍之间时按实际比例缩放：周一 1594 / 1291 ≈ 1.2347. */
@@ -371,7 +425,7 @@ class WeekMenuPlannerTest {
             FoodCategory.PROTEIN, FoodCategory.CARB, FoodCategory.VEGGIE, FoodCategory.FAT);
     assertThat(groups.getFirst().items())
         .extracting(item -> item.food().getCode(), PrepItem::totalGrams, PrepItem::times)
-        .containsExactly(tuple("chicken_breast", 2680, 7), tuple("boiled_egg", 1340, 7));
+        .containsExactly(tuple("chicken_breast", 2650, 7), tuple("boiled_egg", 1590, 7));
     assertThat(groups.get(3).items()).extracting(PrepItem::totalGrams).containsExactly(70);
   }
 
@@ -389,7 +443,38 @@ class WeekMenuPlannerTest {
     assertThat(adjusted.day(DayOfWeek.THURSDAY)).isEqualTo(planned.day(DayOfWeek.THURSDAY));
     assertThat(adjusted.prepList().getFirst().items())
         .extracting(item -> item.food().getCode(), PrepItem::totalGrams, PrepItem::times)
-        .containsExactly(tuple("chicken_breast", 2820, 7), tuple("boiled_egg", 1160, 6));
+        .containsExactly(tuple("chicken_breast", 2800, 7), tuple("boiled_egg", 1380, 6));
+  }
+
+  /**
+   * 体重 250kg 的用户依次执行 5 套内置方案，汇总每一天的推荐餐单.
+   *
+   * @param templates 餐单模板.
+   * @return 5 周共 35 天的餐单.
+   */
+  private List<DayMenu> heaviestWeek(List<MealTemplate> templates) {
+    return BUILTIN_PLANS.stream()
+        .flatMap(settings ->
+            planner.plan(settings, PlanFixtures.heaviest(), templates, CATALOG).days().stream())
+        .toList();
+  }
+
+  /**
+   * 取饮食评分所需的目标.
+   *
+   * @param day 当天餐单.
+   * @param body 身体状况.
+   * @return 饮食评分目标.
+   */
+  private static DietTargets dietTargetsOf(DayMenu day, BodySnapshot body) {
+    DayTargets targets = day.targets();
+    return new DietTargets(
+        targets.targetKcal(),
+        body.metrics().safeMinKcal(),
+        targets.proteinG(),
+        targets.fatG(),
+        targets.fiberG(),
+        targets.dietTag());
   }
 
   /**

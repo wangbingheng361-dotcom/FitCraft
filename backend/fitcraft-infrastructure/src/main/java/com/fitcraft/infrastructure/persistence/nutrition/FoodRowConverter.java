@@ -35,6 +35,22 @@ public interface FoodRowConverter {
   List<Food> toDomains(List<FoodRow> rows);
 
   /**
+   * 领域模型转 Row；排序与启用状态由仓储按场景填写.
+   *
+   * @param food 食材.
+   * @return 表映射对象.
+   */
+  @Mapping(target = "energyKcal", source = "nutritionPer100g.energyKcal")
+  @Mapping(target = "proteinG", source = "nutritionPer100g.macros.proteinG")
+  @Mapping(target = "carbsG", source = "nutritionPer100g.macros.carbsG")
+  @Mapping(target = "fatG", source = "nutritionPer100g.macros.fatG")
+  @Mapping(target = "fiberG", source = "nutritionPer100g.fiberG")
+  @Mapping(target = "sodiumMg", source = "nutritionPer100g.sodiumMg")
+  @Mapping(target = "sortOrder", ignore = true)
+  @Mapping(target = "enabled", ignore = true)
+  FoodRow toRow(Food food);
+
+  /**
    * 营养列组装为营养成分值对象.
    *
    * <p>显式构造而不交给 MapStruct：值对象上的 {@code forGrams}/{@code scale} 会被误判为 fluent setter.
@@ -55,5 +71,15 @@ public interface FoodRowConverter {
    */
   default List<String> toTags(String column) {
     return DelimitedColumns.splitToList(column);
+  }
+
+  /**
+   * 标签列表编码为逗号分隔的列.
+   *
+   * @param tags 标签列表.
+   * @return 逗号分隔的标签.
+   */
+  default String toTagsColumn(List<String> tags) {
+    return DelimitedColumns.joinInOrder(tags);
   }
 }

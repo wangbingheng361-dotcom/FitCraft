@@ -3,6 +3,7 @@ package com.fitcraft.application.nutrition;
 import com.fitcraft.application.plan.PlanTestFixtures;
 import com.fitcraft.application.plan.PlannedWeek;
 import com.fitcraft.domain.body.BodySnapshot;
+import com.fitcraft.domain.nutrition.CustomFoodSpec;
 import com.fitcraft.domain.nutrition.Food;
 import com.fitcraft.domain.nutrition.FoodCategory;
 import com.fitcraft.domain.nutrition.FoodWarning;
@@ -35,6 +36,9 @@ import java.util.stream.Collectors;
  * @since 2026/12/17 04:05:00.
  */
 final class DietTestFixtures {
+
+  /** 另一位用户，用于验证自定义食材只有本人可见. */
+  static final Long OTHER_USER_ID = 8L;
 
   /** 测试用到的食材. */
   static final List<Food> FOODS =
@@ -92,6 +96,26 @@ final class DietTestFixtures {
         new WeekMenuPlanner(new DayTargetCalculator())
             .plan(settings, body, templates, FOODS_BY_CODE);
     return new PlannedWeek(body, settings, menu);
+  }
+
+  /**
+   * 某位用户的自定义食材“自制鸡肉丸”：低脂蛋白，每 100g 150 kcal、蛋白 20.3g，推荐单份 120g.
+   *
+   * @param ownerUserId 所属用户 id.
+   * @return 未持久化的自定义食材.
+   */
+  static Food customMeatballs(Long ownerUserId) {
+    Macronutrients macros =
+        new Macronutrients(new BigDecimal("20.3"), new BigDecimal("5.0"), new BigDecimal("5.5"));
+    CustomFoodSpec spec =
+        new CustomFoodSpec(
+            "自制鸡肉丸",
+            SwapGroup.LEAN_PROTEIN,
+            new NutritionFacts(150, macros, new BigDecimal("0.8"), 300),
+            GlycemicIndex.LOW,
+            120,
+            null);
+    return Food.createCustom("c_meatballs", ownerUserId, spec);
   }
 
   /**

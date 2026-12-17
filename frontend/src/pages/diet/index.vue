@@ -71,6 +71,8 @@ const sheet = ref<SheetKind | null>(null)
 const addSlot = ref<MealSlot>('BREAKFAST')
 const foods = ref<FoodVo[]>([])
 const foodCategory = ref<FoodCategory | undefined>(undefined)
+/** 只看本人的自定义食材. */
+const mineOnly = ref(false)
 const foodKeyword = ref('')
 const swapTarget = ref<{ slot: MealSlot; index: number; item: DietItemVo } | null>(null)
 const swapOptions = ref<SwapOptionVo[]>([])
@@ -109,6 +111,7 @@ const filteredFoods = computed(() => {
   const keyword = foodKeyword.value.trim()
   return foods.value.filter(
     (food) =>
+      (!mineOnly.value || food.custom) &&
       (!foodCategory.value || food.category === foodCategory.value) &&
       (!keyword || food.name.includes(keyword)),
   )
@@ -143,6 +146,10 @@ const sheetTitle = computed(() => {
 
 onShow(() => {
   load()
+  // 从新建/修改食材页返回时刷新食材列表，自定义食材修改后编码会变
+  if (sheet.value === 'add') {
+    refreshFoods()
+  }
 })
 
 async function load(): Promise<void> {
@@ -275,12 +282,26 @@ async function openAdd(slot: MealSlot): Promise<void> {
   foodKeyword.value = ''
   sheet.value = 'add'
   if (foods.value.length === 0) {
-    try {
-      foods.value = await listFoods()
-    } catch (error) {
-      showError(error)
-    }
+    await refreshFoods()
   }
+}
+
+async function refreshFoods(): Promise<void> {
+  try {
+    foods.value = await listFoods()
+  } catch (error) {
+    showError(error)
+  }
+}
+
+function filterFoods(category: FoodCategory | undefined, mine = false): void {
+  foodCategory.value = category
+  mineOnly.value = mine
+}
+
+/** 新建或修改自定义食材；返回后在 onShow 里刷新列表. */
+function openFoodEditor(code?: string): void {
+  uni.navigateTo({ url: code ? `/pages/food/edit?code=${code}` : '/pages/food/edit' })
 }
 
 async function addFood(food: FoodVo): Promise<void> {
@@ -453,6 +474,11 @@ function imageOf(code: string): string {
   return `/static/foods/${code}.jpg`
 }
 
+/** 自定义食材没有图片，用名称首字作缩略图. */
+function initialOf(name: string): string {
+  return Array.from(name)[0] ?? ''
+}
+
 function goBody(): void {
   uni.switchTab({ url: '/pages/body/index' })
 }
@@ -609,40 +635,56 @@ function goPlan(): void {
 
         <scroll-view scroll-y class="sheet-body">
           <template v-if="sheet === 'add'">
-            <input v-model="foodKeyword" class="search" placeholder="搜索食材" confirm-type="search" />
+            <view class="search-row">
+              <input v-model="foodKeyword" class="search" placeholder="搜索食材" confirm-type="search" />
+              <view class="search-new" @tap="openFoodEditor()">+ 新建</view>
+            </view>
             <scroll-view scroll-x class="filter" :show-scrollbar="false">
               <view class="filter-row">
-                <view class="chip" :class="{ on: !foodCategory }" @tap="foodCategory = undefined">
+                <view class="chip" :class="{ on: !foodCategory && !mineOnly }" @tap="filterFoods(undefined)">
                   全部
+                </view>
+                <view class="chip" :class="{ on: mineOnly }" @tap="filterFoods(undefined, true)">
+                  我的
                 </view>
                 <view
                   v-for="option in FOOD_CATEGORY_OPTIONS"
                   :key="option.value"
                   class="chip"
-                  :class="{ on: foodCategory === option.value }"
-                  @tap="foodCategory = option.value"
+                  :class="{ on: foodCategory === option.value && !mineOnly }"
+                  @tap="filterFoods(option.value)"
                 >
                   {{ option.label }}
                 </view>
               </view>
             </scroll-view>
             <view v-for="food in filteredFoods" :key="food.code" class="pick" @tap="addFood(food)">
-              <image class="pick-thumb" :src="imageOf(food.code)" mode="aspectFill" lazy-load />
+              <view v-if="food.custom" class="pick-thumb pick-initial">{{ initialOf(food.name) }}</view>
+              <image v-else class="pick-thumb" :src="imageOf(food.code)" mode="aspectFill" lazy-load />
               <view class="pick-info">
-                <text class="pick-name">{{ food.name }}</text>
+                <view class="pick-title">
+                  <text class="pick-name">{{ food.name }}</text>
+                  <text v-if="food.custom" class="tag tag-brand pick-mine">我的</text>
+                </view>
                 <text class="pick-sub">
                   {{ food.defaultGrams }}g · {{ food.handPortion }} ·
                   {{ food.defaultPortion.energyKcal }} kcal
                 </text>
               </view>
+              <text v-if="food.custom" class="pick-edit" @tap.stop="openFoodEditor(food.code)">编辑</text>
               <text class="pick-add">+</text>
             </view>
-            <view v-if="filteredFoods.length === 0" class="empty">没有匹配的食材</view>
+            <view v-if="filteredFoods.length === 0" class="empty">
+              {{ mineOnly && !foodKeyword ? '还没有自定义食材，点“+ 新建”按包装营养成分表添加' : '没有匹配的食材' }}
+            </view>
           </template>
 
           <template v-else-if="sheet === 'swap'">
             <view v-for="option in swapOptions" :key="option.foodCode" class="pick" @tap="chooseSwap(option)">
-              <image class="pick-thumb" :src="imageOf(option.foodCode)" mode="aspectFill" lazy-load />
+              <view v-if="option.custom" class="pick-thumb pick-initial">
+                {{ initialOf(option.foodName) }}
+              </view>
+              <image v-else class="pick-thumb" :src="imageOf(option.foodCode)" mode="aspectFill" lazy-load />
               <view class="pick-info">
                 <text class="pick-name">{{ option.foodName }} {{ option.grams }}g</text>
                 <text class="pick-sub">
@@ -1116,13 +1158,31 @@ function goPlan(): void {
   color: var(--ink-3);
 }
 
+.search-row {
+  display: flex;
+  align-items: center;
+  margin-bottom: 16rpx;
+}
+
 .search {
+  flex: 1;
   height: 72rpx;
   padding: 0 24rpx;
-  margin-bottom: 16rpx;
   border-radius: var(--r-md);
   background: var(--bg-subtle);
   font-size: 26rpx;
+}
+
+.search-new {
+  margin-left: 16rpx;
+  padding: 0 22rpx;
+  height: 72rpx;
+  line-height: 72rpx;
+  border-radius: var(--r-md);
+  background: var(--brand-soft);
+  color: var(--brand-dark);
+  font-size: 25rpx;
+  font-weight: 700;
 }
 
 .pick {
@@ -1151,6 +1211,31 @@ function goPlan(): void {
 .pick-name {
   font-size: 26rpx;
   font-weight: 600;
+}
+
+.pick-title {
+  display: flex;
+  align-items: center;
+}
+
+.pick-mine {
+  margin-left: 10rpx;
+}
+
+.pick-initial {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--brand-soft);
+  color: var(--brand-dark);
+  font-size: 32rpx;
+  font-weight: 700;
+}
+
+.pick-edit {
+  margin-left: 16rpx;
+  font-size: 23rpx;
+  color: var(--ink-3);
 }
 
 .pick-add {

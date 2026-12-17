@@ -13,6 +13,7 @@ import java.time.DayOfWeek;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.EnumSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -28,6 +29,8 @@ import java.util.stream.Collectors;
  *
  * <ul>
  *   <li>缩放上限由 1.45 倍放宽到 2 倍：大基数人设（如陈浩休息日需要约 1.7 倍）按 1.45 倍封顶时低于安全下限近 100 kcal； 单份仍不超过 450g.
+ *   <li>缩放后仍低于目标热量的 95% 时（体重很大、放大到 2 倍上限或单份到 450g 仍不够），不再继续放大克重，而是按希腊酸奶、燕麦、乳清蛋白、蓝莓、坚果的顺序
+ *       往加餐里一份份地加（份量取食材的推荐单份）：加餐里已有的食材增加份数，没有的新加一项；每种最多加 4 份，补到不低于目标的 95% 为止.
  *   <li>按 10g 取整后低于安全下限时（目标被安全下限托底的日子），按餐次顺序给主食和蛋白类食材轮流加 10g，直到不低于安全下限.
  *   <li>标准版缩放后钠超过“钠偏高”提醒线（{@link DietEvaluator#SODIUM_ALERT_MG}）时，改用同种类的低钠版：卤牛腱、全麦吐司、波奇碗等按大份量放大后，
  *       大基数用户与热量高的日子会被提醒钠偏高. 其余情况保留原型搭配.
@@ -69,6 +72,16 @@ public final class WeekMenuPlanner {
   /** 缩放后克重上限，单位 g. */
   private static final int MAX_GRAMS = 450;
 
+  /** 低于目标热量的这一比例时往加餐里加份数，单位 %. */
+  private static final int SNACK_SERVING_TARGET_PERCENT = 95;
+
+  /** 往加餐里加份数的食材，按顺序轮流：高蛋白、低钠的在前. */
+  private static final List<String> SNACK_SERVING_FOODS =
+      List.of("greek_yogurt", "oats", "whey_protein", "blueberry", "mixed_nuts");
+
+  /** 每种加餐食材最多加的份数. */
+  private static final int MAX_SNACK_SERVINGS = 4;
+
   /** 补足到安全下限时每次加的克重，单位 g. */
   private static final int TOP_UP_GRAMS = 10;
 
@@ -92,12 +105,27 @@ public final class WeekMenuPlanner {
   }
 
   /**
+   * 列出装配一周餐单要用到的食材：模板里的食材加上加餐补量用的食材.
+   *
+   * @param templates 全部餐单模板.
+   * @return 食材编码.
+   */
+  public Set<String> foodCodesFor(List<MealTemplate> templates) {
+    Set<String> codes = new LinkedHashSet<>(SNACK_SERVING_FOODS);
+    templates.stream()
+        .flatMap(template -> template.items().stream())
+        .map(MealTemplateItem::foodCode)
+        .forEach(codes::add);
+    return codes;
+  }
+
+  /**
    * 装配一周餐单.
    *
    * @param settings 方案参数.
    * @param body 身体状况.
    * @param templates 全部餐单模板，每种标准版一份，低钠版可选.
-   * @param foodsByCode 模板用到的食材，按编码索引.
+   * @param foodsByCode 用到的食材（见 {@link #foodCodesFor}），按编码索引.
    * @return 一周餐单.
    * @throws IllegalStateException 标准版模板或食材数据缺失时（参考数据不完整，属于系统问题）.
    */
@@ -144,7 +172,7 @@ public final class WeekMenuPlanner {
   }
 
   /**
-   * 按模板生成当天四餐：先按目标热量缩放，取整后低于安全下限时补足.
+   * 按模板生成当天四餐：先按目标热量缩放，仍低于目标的 95% 时往加餐里加份数，最后取整后低于安全下限时补足.
    *
    * @param template 餐单模板.
    * @param targetKcal 当天目标热量，单位 kcal.
@@ -154,7 +182,85 @@ public final class WeekMenuPlanner {
    */
   private static List<Meal> mealsOf(
       MealTemplate template, int targetKcal, int safeMinKcal, Map<String, Food> foodsByCode) {
-    return toppedUp(scaledMeals(template, targetKcal, foodsByCode), safeMinKcal);
+    List<Meal> scaled = scaledMeals(template, targetKcal, foodsByCode);
+    return toppedUp(withSnackServings(scaled, targetKcal, foodsByCode), safeMinKcal);
+  }
+
+  /**
+   * 缩放后仍低于目标热量的 95% 时，按 {@link #SNACK_SERVING_FOODS} 的顺序往加餐里轮流加整份：已有的食材增加份数，没有的新加一项；每种最多 4 份、单份不超过
+   * 450g，补到不低于目标的 95% 为止.
+   *
+   * @param meals 缩放后的四餐.
+   * @param targetKcal 当天目标热量，单位 kcal.
+   * @param foodsByCode 食材索引.
+   * @return 补过加餐的四餐；所有加餐食材都到上限时，返回能达到的最大份量.
+   */
+  private static List<Meal> withSnackServings(
+      List<Meal> meals, int targetKcal, Map<String, Food> foodsByCode) {
+    int total = meals.stream().mapToInt(Meal::energyKcal).sum();
+    if (reachesServingTarget(total, targetKcal)) {
+      return meals;
+    }
+    List<MealItem> snack =
+        new ArrayList<>(
+            meals.stream()
+                .filter(meal -> meal.slot() == MealSlot.SNACK)
+                .flatMap(meal -> meal.items().stream())
+                .toList());
+    int[] servings = new int[SNACK_SERVING_FOODS.size()];
+    int cursor = 0;
+    int stalled = 0;
+    while (!reachesServingTarget(total, targetKcal) && stalled < servings.length) {
+      int index = cursor % servings.length;
+      cursor++;
+      Food food = requireFood(SNACK_SERVING_FOODS.get(index), foodsByCode);
+      int position = positionOf(snack, food);
+      int grams = position < 0 ? 0 : snack.get(position).grams();
+      if (servings[index] >= MAX_SNACK_SERVINGS || grams + food.getDefaultGrams() > MAX_GRAMS) {
+        stalled++;
+        continue;
+      }
+      stalled = 0;
+      servings[index]++;
+      MealItem bigger = MealItem.of(food, grams + food.getDefaultGrams());
+      if (position < 0) {
+        total += bigger.nutrition().energyKcal();
+        snack.add(bigger);
+      } else {
+        total += bigger.nutrition().energyKcal() - snack.get(position).nutrition().energyKcal();
+        snack.set(position, bigger);
+      }
+    }
+    return meals.stream()
+        .map(meal -> meal.slot() == MealSlot.SNACK ? new Meal(MealSlot.SNACK, snack) : meal)
+        .toList();
+  }
+
+  /**
+   * 判断热量是否已不低于目标的 95%.
+   *
+   * @param totalKcal 当前热量，单位 kcal.
+   * @param targetKcal 目标热量，单位 kcal.
+   * @return 不低于目标的 95% 时为 true.
+   */
+  private static boolean reachesServingTarget(int totalKcal, int targetKcal) {
+    return totalKcal * 100 >= targetKcal * SNACK_SERVING_TARGET_PERCENT;
+  }
+
+  /**
+   * 查找某种食材在一餐中的位置.
+   *
+   * @param items 这一餐的食材.
+   * @param food 食材.
+   * @return 下标，没有时为 -1.
+   */
+  private static int positionOf(List<MealItem> items, Food food) {
+    for (int index = 0; index < items.size(); index++) {
+      if (items.get(index).food().getCode().equals(food.getCode())) {
+        return index;
+      }
+    }
+    return -1;
   }
 
   /**
@@ -354,9 +460,21 @@ public final class WeekMenuPlanner {
    * @throws IllegalStateException 模板引用的食材不存在时.
    */
   private static Food foodOf(MealTemplateItem item, Map<String, Food> foodsByCode) {
-    Food food = foodsByCode.get(item.foodCode());
+    return requireFood(item.foodCode(), foodsByCode);
+  }
+
+  /**
+   * 按编码取出食材.
+   *
+   * @param code 食材编码.
+   * @param foodsByCode 食材索引.
+   * @return 食材.
+   * @throws IllegalStateException 食材不存在时（参考数据不完整，属于系统问题）.
+   */
+  private static Food requireFood(String code, Map<String, Food> foodsByCode) {
+    Food food = foodsByCode.get(code);
     if (food == null) {
-      throw new IllegalStateException("餐单模板引用了不存在的食材: " + item.foodCode());
+      throw new IllegalStateException("餐单装配引用了不存在的食材: " + code);
     }
     return food;
   }

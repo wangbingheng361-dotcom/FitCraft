@@ -2,7 +2,10 @@ package com.fitcraft.application.nutrition;
 
 import static com.fitcraft.application.nutrition.DietTestFixtures.FOODS;
 import static com.fitcraft.application.nutrition.DietTestFixtures.FOODS_BY_CODE;
+import static com.fitcraft.application.nutrition.DietTestFixtures.OTHER_USER_ID;
+import static com.fitcraft.application.nutrition.DietTestFixtures.customMeatballs;
 import static com.fitcraft.application.nutrition.DietTestFixtures.foods;
+import static com.fitcraft.application.plan.PlanTestFixtures.USER_ID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.tuple;
@@ -11,6 +14,7 @@ import static org.mockito.Mockito.when;
 
 import com.fitcraft.application.plan.PlanAssemblerImpl;
 import com.fitcraft.domain.nutrition.EatingOutGuideRepository;
+import com.fitcraft.domain.nutrition.Food;
 import com.fitcraft.domain.nutrition.FoodPortion;
 import com.fitcraft.domain.nutrition.FoodRepository;
 import com.fitcraft.domain.nutrition.MealInspiration;
@@ -19,6 +23,7 @@ import com.fitcraft.domain.nutrition.MealSlot;
 import com.fitcraft.domain.nutrition.NutritionErrorCode;
 import com.fitcraft.domain.nutrition.SmartSwapFinder;
 import com.fitcraft.domain.shared.BusinessException;
+import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -59,13 +64,13 @@ class DietReferenceQueryServiceTest {
             new DietAssemblerImpl(new PlanAssemblerImpl()));
   }
 
-  /** 糙米饭 150g 按热量等值换成同组主食，候选只来自启用中的食材. */
+  /** 糙米饭 150g 按热量等值换成同组主食，候选只来自用户能看到的启用中食材. */
   @Test
   void findSwaps_brownRice_returnsEnergyEquivalentStaples() {
     when(foodRepository.findByCodes(List.of("brown_rice"))).thenReturn(foods("brown_rice"));
-    when(foodRepository.findEnabled(null)).thenReturn(FOODS);
+    when(foodRepository.findVisibleTo(USER_ID, null)).thenReturn(FOODS);
 
-    List<SwapOptionVo> options = service.findSwaps("brown_rice", 150);
+    List<SwapOptionVo> options = service.findSwaps(USER_ID, "brown_rice", 150);
 
     assertThat(options)
         .extracting(SwapOptionVo::foodCode, SwapOptionVo::grams, SwapOptionVo::kcalDiff)
@@ -78,10 +83,37 @@ class DietReferenceQueryServiceTest {
   void findSwaps_gramsOutOfRange_throwsMealOutOfRange() {
     when(foodRepository.findByCodes(List.of("brown_rice"))).thenReturn(foods("brown_rice"));
 
-    assertThatThrownBy(() -> service.findSwaps("brown_rice", 5))
+    assertThatThrownBy(() -> service.findSwaps(USER_ID, "brown_rice", 5))
         .isInstanceOfSatisfying(
             BusinessException.class,
             e -> assertThat(e.getErrorCode()).isEqualTo(NutritionErrorCode.MEAL_OUT_OF_RANGE));
+  }
+
+  /** 本人的自定义食材也是换菜候选，并标明是自定义的（前端不找食材图片）. */
+  @Test
+  void findSwaps_ownCustomFoodInGroup_isCandidate() {
+    when(foodRepository.findByCodes(List.of("chicken_breast"))).thenReturn(foods("chicken_breast"));
+    List<Food> visible = new ArrayList<>(FOODS);
+    visible.add(customMeatballs(USER_ID));
+    when(foodRepository.findVisibleTo(USER_ID, null)).thenReturn(visible);
+
+    List<SwapOptionVo> options = service.findSwaps(USER_ID, "chicken_breast", 150);
+
+    assertThat(options)
+        .extracting(SwapOptionVo::foodCode, SwapOptionVo::custom)
+        .contains(tuple("c_meatballs", true), tuple("shrimp", false));
+  }
+
+  /** 别人的自定义食材按不存在处理，不透露它是否存在. */
+  @Test
+  void findSwaps_otherUsersCustomFood_throwsFoodNotFound() {
+    when(foodRepository.findByCodes(List.of("c_meatballs")))
+        .thenReturn(List.of(customMeatballs(OTHER_USER_ID)));
+
+    assertThatThrownBy(() -> service.findSwaps(USER_ID, "c_meatballs", 120))
+        .isInstanceOfSatisfying(
+            BusinessException.class,
+            e -> assertThat(e.getErrorCode()).isEqualTo(NutritionErrorCode.FOOD_NOT_FOUND));
   }
 
   /** 大餐对冲：超出 500 kcal 时每天微调 138 kcal、快走 25 分钟. */

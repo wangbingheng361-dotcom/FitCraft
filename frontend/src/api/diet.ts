@@ -18,6 +18,9 @@ export const NutritionErrorCode = {
   MEAL_OUT_OF_RANGE: 4003,
   FIX_NOT_APPLICABLE: 4004,
   INSPIRATION_NOT_FOUND: 4005,
+  FOOD_OUT_OF_RANGE: 4006,
+  CUSTOM_FOOD_LIMIT_REACHED: 4007,
+  CUSTOM_FOOD_NAME_TAKEN: 4008,
 } as const
 
 export function getDietWeek(): Promise<DietWeekVo> {

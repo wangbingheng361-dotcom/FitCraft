@@ -9,7 +9,7 @@ import java.util.List;
 /**
  * 食材库条目视图.
  *
- * @param code 食材编码，前端据此定位食材图片.
+ * @param code 食材编码，前端据此定位食材图片（自定义食材没有图片）.
  * @param name 食材名称.
  * @param category 食材大类.
  * @param swapGroup 等值换菜分组.
@@ -20,6 +20,7 @@ import java.util.List;
  * @param warning 放纵食物预警，普通食材为 null.
  * @param per100g 每 100g 营养成分.
  * @param defaultPortion 推荐单份的营养成分，由领域模型折算，前端直接展示.
+ * @param custom 是否为本人的自定义食材；可修改、删除，没有食材图片.
  * @author wbh.
  * @since 2026/12/15 05:44:20.
  */
@@ -34,4 +35,5 @@ public record FoodVo(
     List<String> tags,
     FoodWarning warning,
     NutritionVo per100g,
-    NutritionVo defaultPortion) {}
+    NutritionVo defaultPortion,
+    boolean custom) {}

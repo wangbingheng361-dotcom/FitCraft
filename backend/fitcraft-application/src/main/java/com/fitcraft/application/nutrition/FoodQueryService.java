@@ -25,12 +25,13 @@ public class FoodQueryService {
   private final FoodAssembler foodAssembler;
 
   /**
-   * 查询启用中的食材.
+   * 查询用户能看到的启用中食材：系统食材加上本人的自定义食材.
    *
+   * @param userId 当前用户 id.
    * @param category 食材大类；为 null 时返回全部.
    * @return 食材视图列表.
    */
-  public List<FoodVo> listFoods(FoodCategory category) {
-    return foodAssembler.toVos(foodRepository.findEnabled(category));
+  public List<FoodVo> listFoods(Long userId, FoodCategory category) {
+    return foodAssembler.toVos(foodRepository.findVisibleTo(userId, category));
   }
 }

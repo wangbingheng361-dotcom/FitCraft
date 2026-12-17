@@ -9,7 +9,6 @@ import com.fitcraft.domain.nutrition.Food;
 import com.fitcraft.domain.nutrition.FoodRepository;
 import com.fitcraft.domain.nutrition.Meal;
 import com.fitcraft.domain.plan.MealTemplate;
-import com.fitcraft.domain.plan.MealTemplateItem;
 import com.fitcraft.domain.plan.MealTemplateRepository;
 import com.fitcraft.domain.plan.PlanErrorCode;
 import com.fitcraft.domain.plan.UserPlan;
@@ -22,7 +21,6 @@ import java.time.DayOfWeek;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
@@ -101,13 +99,8 @@ public class WeekMenuQueryService {
             .filter(UserPlan::isActive)
             .orElseThrow(() -> new BusinessException(PlanErrorCode.NO_ACTIVE_PLAN));
     List<MealTemplate> templates = mealTemplateRepository.findAll();
-    Set<String> foodCodes =
-        templates.stream()
-            .flatMap(template -> template.items().stream())
-            .map(MealTemplateItem::foodCode)
-            .collect(Collectors.toSet());
     Map<String, Food> foodsByCode =
-        foodRepository.findByCodes(foodCodes).stream()
+        foodRepository.findByCodes(weekMenuPlanner.foodCodesFor(templates)).stream()
             .collect(Collectors.toMap(Food::getCode, Function.identity()));
     WeekMenu menu = weekMenuPlanner.plan(plan.getSettings(), body, templates, foodsByCode);
     return new PlannedWeek(body, plan.getSettings(), menu);

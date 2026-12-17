@@ -71,6 +71,7 @@ public class DietQueryController {
   /**
    * 为一份食材找等值替换.
    *
+   * @param userId 当前用户 id，候选含本人的自定义食材.
    * @param foodCode 要替换的食材编码.
    * @param grams 当前克重，单位 g.
    * @return 最多 6 个候选；食材不存在返回 4002，克重超出范围返回 4003.
@@ -78,8 +79,10 @@ public class DietQueryController {
   @Operation(summary = "等值换菜候选")
   @GetMapping("/swaps")
   public Result<List<SwapOptionVo>> findSwaps(
-      @RequestParam String foodCode, @RequestParam int grams) {
-    return Result.success(dietReferenceQueryService.findSwaps(foodCode, grams));
+      @Parameter(hidden = true) @CurrentUser Long userId,
+      @RequestParam String foodCode,
+      @RequestParam int grams) {
+    return Result.success(dietReferenceQueryService.findSwaps(userId, foodCode, grams));
   }
 
   /**

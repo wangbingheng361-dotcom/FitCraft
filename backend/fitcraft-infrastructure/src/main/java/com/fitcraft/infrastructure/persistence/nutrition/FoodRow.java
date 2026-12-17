@@ -71,6 +71,9 @@ public class FoodRow {
   /** 放纵食物预警，普通食材为 null. */
   private FoodWarning warning;
 
+  /** 自定义食材的所属用户 id；系统食材为 null. */
+  private Long ownerUserId;
+
   /** 运营排序，越小越靠前；跨大类全局排序. */
   private Integer sortOrder;
 

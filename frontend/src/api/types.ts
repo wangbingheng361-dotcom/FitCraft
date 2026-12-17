@@ -15,6 +15,21 @@ export type Injury = 'KNEE' | 'LUMBAR'
 export type BmiLevel = 'UNDERWEIGHT' | 'NORMAL' | 'OVERWEIGHT' | 'OBESE'
 export type FoodCategory = 'CARB' | 'PROTEIN' | 'VEGGIE' | 'FAT' | 'DINING'
 export type GlycemicIndex = 'LOW' | 'MID' | 'HIGH'
+/** 等值换菜分组；分组决定食材大类，INDULGE（放纵食物）只用于系统食材. */
+export type SwapGroup =
+  | 'STAPLE'
+  | 'STAPLE_DRY'
+  | 'LEAN_PROTEIN'
+  | 'FATTY_PROTEIN'
+  | 'EGG_DAIRY'
+  | 'GREEN_VEG'
+  | 'FRUIT_VEG'
+  | 'HEALTHY_FAT'
+  | 'MEAL_BOX'
+  | 'DRINK'
+  | 'INDULGE'
+/** 能量单位：包装上常见千焦，后端统一换算成千卡. */
+export type EnergyUnit = 'KCAL' | 'KJ'
 export type FoodWarning = 'ADDED_SUGAR' | 'HIGH_FAT_SODIUM'
 export type MealSlot = 'BREAKFAST' | 'LUNCH' | 'DINNER' | 'SNACK'
 export type WorkoutType =
@@ -133,12 +148,13 @@ export interface NutritionVo {
   sodiumMg: number
 }
 
-/** GET /api/v1/foods 列表项. */
+/** GET /api/v1/foods 列表项：系统食材加上本人的自定义食材（custom 为 true，排在最前）. */
 export interface FoodVo {
+  /** 食材编码；自定义食材修改后会换成新编码. */
   code: string
   name: string
   category: FoodCategory
-  swapGroup: string
+  swapGroup: SwapGroup
   glycemicIndex: GlycemicIndex | null
   defaultGrams: number
   handPortion: string
@@ -147,6 +163,26 @@ export interface FoodVo {
   per100g: NutritionVo
   /** 推荐单份（defaultGrams）的营养，由后端领域模型折算，前端不重复计算. */
   defaultPortion: NutritionVo
+  /** 是否为本人的自定义食材：可修改、删除，没有食材图片. */
+  custom: boolean
+}
+
+/** POST /api/v1/foods/custom 与 POST /api/v1/foods/custom/{code}/revise 的入参：按包装营养成分表填每 100g 的数值. */
+export interface SaveCustomFoodCmd {
+  name: string
+  swapGroup: SwapGroup
+  energy: number
+  energyUnit: EnergyUnit
+  proteinG: number
+  carbsG: number
+  fatG: number
+  /** 选填，不填按 0 计. */
+  fiberG: number | null
+  sodiumMg: number
+  glycemicIndex: GlycemicIndex
+  defaultGrams: number
+  /** 选填，不填时为“约 N g”. */
+  handPortion: string | null
 }
 
 /** 方案的练与吃参数（PlanSettingsVo）；自定义编辑器可直接回填. */
@@ -491,6 +527,8 @@ export interface SwapOptionVo {
   nutrition: NutritionVo
   /** 与原食材的热量差 kcal，正数表示更高. */
   kcalDiff: number
+  /** 是否为本人的自定义食材（没有食材图片）. */
+  custom: boolean
 }
 
 /** GET /api/v1/diet/inspirations 列表项. */

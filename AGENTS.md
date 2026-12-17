@@ -134,7 +134,7 @@ Controller（@Valid Cmd、@CurrentUser userId）
 |---|---|---|
 | 2xxx | 身份与登录 identity | `IdentityErrorCode` |
 | 3xxx | 身体档案 body | `BodyErrorCode`（3001 未建档：前端引导去建档） |
-| 4xxx | 饮食营养 nutrition | `NutritionErrorCode`（4001 只能调整本周的餐单；4004 该提醒没有可一键补充的食材） |
+| 4xxx | 饮食营养 nutrition | `NutritionErrorCode`（4001 只能调整本周的餐单；4002 食材不存在，别人的自定义食材也按不存在处理；4004 该提醒没有可一键补充的食材；4006 自定义食材数据超出范围；4007 自定义食材数量已达上限；4008 自定义食材重名） |
 | 5xxx | 训练 training | `TrainingErrorCode`（5001 训练课程不存在） |
 | 6xxx | 减脂方案 plan | `PlanErrorCode`（6002 未通过安全把关：提示语列出全部红色拦截项；6003 未启用方案：前端引导去选方案；6005 打卡数据超出合理范围） |
 
@@ -161,7 +161,7 @@ Controller（@Valid Cmd、@CurrentUser userId）
 - 不建外键，一致性由领域层保证；唯一键前缀 `uk_`，普通索引前缀 `idx_`。
 - 枚举存枚举名（`VARCHAR`），不存序号；布尔用 `BOOLEAN`；小数用 `DECIMAL`，精度与领域层统一的精度一致；时刻存 `DATETIME(3)`，Java 侧用 `Instant`。
 - 小而封闭、不参与查询的多值集合（如伤病）可以存逗号分隔的 `VARCHAR`，编解码统一用 `DelimitedColumns`。
-- 参考数据（食材库、内置方案、餐单模板等）通过版本化迁移写入（如 `V2__seed_food_catalog.sql`），不在代码里硬编码。
+- 参考数据（系统食材、内置方案、餐单模板等）通过版本化迁移写入（如 `V2__seed_food_catalog.sql`），不在代码里硬编码。用户自定义食材与系统食材同表，以 `owner_user_id` 区分（系统食材为空），只有本人可见。
 - 领域规则按取值分支的封闭集合（如饮食策略、训练类型、方案目标、身体状态）连同其规则参数定义为领域层枚举，不入库；表里只存枚举名。改这类参数属于改业务规则，先改领域测试。
 - 时区：JDBC URL 使用 `connectionTimeZone=%2B08:00&forceConnectionTimeZoneToSession=true`。用固定偏移而不用 `Asia/Shanghai`，因为 MySQL 未导入时区表时无法识别时区名；中国不实行夏令时，两者等价。
 

@@ -106,7 +106,15 @@ class WeekMenuQueryServiceTest {
     assertThat(days.getFirst().meals().get(2).items()).isEmpty();
     ArgumentCaptor<Collection<String>> codes = ArgumentCaptor.captor();
     verify(foodRepository).findByCodes(codes.capture());
-    assertThat(codes.getValue()).containsExactlyInAnyOrder("chicken_breast", "brown_rice");
+    assertThat(codes.getValue())
+        .containsExactlyInAnyOrder(
+            "chicken_breast",
+            "brown_rice",
+            "greek_yogurt",
+            "oats",
+            "whey_protein",
+            "blueberry",
+            "mixed_nuts");
   }
 
   /** 备餐清单：按大类分组，蛋白质在前，带一周出现次数. */
@@ -155,7 +163,7 @@ class WeekMenuQueryServiceTest {
             e -> assertThat(e.getErrorCode()).isEqualTo(PlanErrorCode.NO_ACTIVE_PLAN));
   }
 
-  /** 用户执行温和减脂方案，每种模板都是“早餐鸡胸 + 午餐糙米”. */
+  /** 用户执行温和减脂方案，每种模板都是“早餐鸡胸 + 午餐糙米”；模板很小，放大到上限后低于目标的 95%，装配时还会往加餐里加希腊酸奶、燕麦等（测试食材单份 100g）. */
   private void givenGentleCutWithTemplates() {
     UserPlan plan = UserPlan.start(USER_ID, PlanSelection.of(PlanTestFixtures.gentleCut()), TODAY);
     when(userPlanRepository.findByUserId(USER_ID)).thenReturn(Optional.of(plan));
@@ -172,7 +180,12 @@ class WeekMenuQueryServiceTest {
         .thenReturn(
             List.of(
                 food("chicken_breast", FoodCategory.PROTEIN, 133),
-                food("brown_rice", FoodCategory.CARB, 116)));
+                food("brown_rice", FoodCategory.CARB, 116),
+                food("greek_yogurt", FoodCategory.PROTEIN, 65),
+                food("oats", FoodCategory.CARB, 377),
+                food("whey_protein", FoodCategory.PROTEIN, 380),
+                food("blueberry", FoodCategory.VEGGIE, 57),
+                food("mixed_nuts", FoodCategory.FAT, 610)));
   }
 
   /**

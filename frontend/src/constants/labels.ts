@@ -8,6 +8,7 @@ import type {
   Gender,
   GlycemicIndex,
   Injury,
+  SwapGroup,
   PlanGoal,
   Readiness,
   WorkoutType,
@@ -43,6 +44,26 @@ export const FOOD_CATEGORY_OPTIONS: Option<FoodCategory>[] = [
   { value: 'VEGGIE', label: '蔬果纤维' },
   { value: 'FAT', label: '优质脂肪' },
   { value: 'DINING', label: '外食饮品' },
+]
+
+/** 自定义食材可选的换菜分组（不含放纵食物）；分组决定食材大类与等值换菜的候选. */
+export const CUSTOM_SWAP_GROUP_OPTIONS: Option<SwapGroup>[] = [
+  { value: 'STAPLE', label: '熟主食（米饭、薯类、面）' },
+  { value: 'STAPLE_DRY', label: '干主食（燕麦、吐司、饼干）' },
+  { value: 'LEAN_PROTEIN', label: '低脂蛋白（鸡胸、虾、瘦肉）' },
+  { value: 'FATTY_PROTEIN', label: '含脂蛋白（三文鱼、牛排）' },
+  { value: 'EGG_DAIRY', label: '蛋奶（鸡蛋、牛奶、酸奶）' },
+  { value: 'GREEN_VEG', label: '绿叶菜与菌菇' },
+  { value: 'FRUIT_VEG', label: '水果与即食蔬果' },
+  { value: 'HEALTHY_FAT', label: '健康油脂与坚果' },
+  { value: 'MEAL_BOX', label: '外食套餐' },
+  { value: 'DRINK', label: '饮品' },
+]
+
+export const GLYCEMIC_OPTIONS: Option<GlycemicIndex>[] = [
+  { value: 'LOW', label: '低（粗粮、豆类、多数蔬菜）' },
+  { value: 'MID', label: '中（不确定时选这个）' },
+  { value: 'HIGH', label: '高（精米白面、含糖饮料）' },
 ]
 
 export const GLYCEMIC_LABELS: Record<GlycemicIndex, string> = {

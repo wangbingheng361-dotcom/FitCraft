@@ -19,6 +19,10 @@
     {
       "path": "pages/workout/index",
       "style": { "navigationBarTitleText": "训练跟练" }
+    },
+    {
+      "path": "pages/food/edit",
+      "style": { "navigationBarTitleText": "新建食材" }
     }
   ],
   "globalStyle": {

@@ -9,6 +9,7 @@ package com.fitcraft.application.nutrition;
  * @param handPortion 手掌估算的份量描述.
  * @param nutrition 换算后克重的营养.
  * @param kcalDiff 与原食材的热量差，单位 kcal，正数表示更高.
+ * @param custom 是否为本人的自定义食材（没有食材图片）.
  * @author wbh.
  * @since 2026/12/17 03:40:00.
  */
@@ -18,4 +19,5 @@ public record SwapOptionVo(
     int grams,
     String handPortion,
     NutritionVo nutrition,
-    int kcalDiff) {}
+    int kcalDiff,
+    boolean custom) {}
