@@ -11,6 +11,7 @@ import type {
   WeightRecordVo,
 } from '@/api/types'
 import { ACTIVITY_OPTIONS, GENDER_OPTIONS, INJURY_OPTIONS } from '@/constants/labels'
+import { ROUTES } from '@/constants/routes'
 import { useBodyStore } from '@/stores/body'
 import { showError } from '@/utils/feedback'
 
@@ -334,7 +335,7 @@ const recentLogs = computed<WeightRecordVo[]>(() =>
 )
 
 function goReport(): void {
-  uni.navigateTo({ url: '/pages/body/report' })
+  uni.navigateTo({ url: ROUTES.bodyReport })
 }
 
 onShow(async () => {

@@ -7,6 +7,7 @@ import { getToday, updateTodaySleep, updateTodayStatus, updateTodayWater } from 
 import { getWorkoutRoutine } from '@/api/training'
 import type { Readiness, TodayVo, WorkoutRoutineVo } from '@/api/types'
 import { READINESS_OPTIONS, WEEKDAY_LABELS } from '@/constants/labels'
+import { ROUTES, TAB_ROUTES } from '@/constants/routes'
 import { useBodyStore } from '@/stores/body'
 import { showError } from '@/utils/feedback'
 
@@ -175,19 +176,19 @@ async function onSleepChange(e: { detail: { value: number | string } }): Promise
 }
 
 function goDiet(): void {
-  uni.switchTab({ url: '/pages/diet/index' })
+  uni.switchTab({ url: TAB_ROUTES.diet })
 }
 
 function goBody(): void {
-  uni.switchTab({ url: '/pages/body/index' })
+  uni.switchTab({ url: TAB_ROUTES.body })
 }
 
 function goWorkout(): void {
-  uni.navigateTo({ url: '/pages/workout/index' })
+  uni.navigateTo({ url: ROUTES.workout })
 }
 
 function goPlan(): void {
-  uni.switchTab({ url: '/pages/plan/index' })
+  uni.switchTab({ url: TAB_ROUTES.plan })
 }
 </script>
 

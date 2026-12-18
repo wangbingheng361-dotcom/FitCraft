@@ -5,6 +5,7 @@ import { BodyErrorCode, getBodyReport } from '@/api/body'
 import { ApiError } from '@/api/http'
 import { PlanErrorCode } from '@/api/plan'
 import type { BodyReportVo, ReportScoreVo } from '@/api/types'
+import { TAB_ROUTES } from '@/constants/routes'
 import { showError } from '@/utils/feedback'
 
 /** 雷达图画布尺寸（rpx），与样式里的 .radar 一致. */
@@ -130,7 +131,7 @@ function copySummary(): void {
 }
 
 function goPlan(): void {
-  uni.switchTab({ url: '/pages/plan/index' })
+  uni.switchTab({ url: TAB_ROUTES.plan })
 }
 
 function goBody(): void {

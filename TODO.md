@@ -108,7 +108,8 @@
 ## P3 上线准备
 
 - [x] 小程序访问生产后端：改用 `wx.cloud.callContainer` 走云托管内网链路，不再需要备案域名和 request 合法域名（`frontend/.env.production`）
-- [ ] 食材图片迁到 CDN 或对象存储，主包保持在 2 MB 以内
+- [x] 小程序分包：Tab 页留在主包，训练跟练、自定义食材、身体报告按上下文拆进 `subpackages/training`、`subpackages/nutrition`、`subpackages/report`，入口 Tab 页预下载；页面路由集中到 `constants/routes.ts`
+- [ ] 食材图片迁到 CDN 或对象存储，主包保持在 2 MB 以内（分包后主包约 670 KB，其中食材图片约 480 KB，只有「饮食」Tab 页使用，不能放进分包）
 - [ ] 小程序隐私保护指引与隐私授权（涉及身高、体重、伤病等身体数据）
 - [ ] 账号注销与个人数据删除
 - [ ] 确认服务类目与审核材料（健身 / 健康类）

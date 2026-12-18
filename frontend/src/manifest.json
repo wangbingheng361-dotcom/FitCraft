@@ -16,6 +16,9 @@
       "minified": true
     },
     "lazyCodeLoading": "requiredComponents",
+    "optimization": {
+      "subPackages": true
+    },
     "usingComponents": true
   },
   "h5": {

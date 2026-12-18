@@ -15,20 +15,42 @@
     {
       "path": "pages/body/index",
       "style": { "navigationBarTitleText": "身体" }
-    },
-    {
-      "path": "pages/workout/index",
-      "style": { "navigationBarTitleText": "训练跟练" }
-    },
-    {
-      "path": "pages/food/edit",
-      "style": { "navigationBarTitleText": "新建食材" }
-    },
-    {
-      "path": "pages/body/report",
-      "style": { "navigationBarTitleText": "阶段身体报告" }
     }
   ],
+  "subPackages": [
+    {
+      "root": "subpackages/training",
+      "pages": [
+        {
+          "path": "workout/index",
+          "style": { "navigationBarTitleText": "训练跟练" }
+        }
+      ]
+    },
+    {
+      "root": "subpackages/nutrition",
+      "pages": [
+        {
+          "path": "food-edit/index",
+          "style": { "navigationBarTitleText": "新建食材" }
+        }
+      ]
+    },
+    {
+      "root": "subpackages/report",
+      "pages": [
+        {
+          "path": "body-report/index",
+          "style": { "navigationBarTitleText": "阶段身体报告" }
+        }
+      ]
+    }
+  ],
+  "preloadRule": {
+    "pages/today/index": { "network": "all", "packages": ["subpackages/training"] },
+    "pages/diet/index": { "network": "all", "packages": ["subpackages/nutrition"] },
+    "pages/body/index": { "network": "all", "packages": ["subpackages/report"] }
+  },
   "globalStyle": {
     "navigationBarTextStyle": "black",
     "navigationBarTitleText": "轻塑 FitCraft",

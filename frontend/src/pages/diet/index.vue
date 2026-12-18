@@ -40,6 +40,7 @@ import {
   FOOD_CATEGORY_OPTIONS,
   WEEKDAY_LABELS,
 } from '@/constants/labels'
+import { ROUTES, TAB_ROUTES } from '@/constants/routes'
 import { showError } from '@/utils/feedback'
 
 /**
@@ -301,7 +302,7 @@ function filterFoods(category: FoodCategory | undefined, mine = false): void {
 
 /** 新建或修改自定义食材；返回后在 onShow 里刷新列表. */
 function openFoodEditor(code?: string): void {
-  uni.navigateTo({ url: code ? `/pages/food/edit?code=${code}` : '/pages/food/edit' })
+  uni.navigateTo({ url: code ? `${ROUTES.foodEdit}?code=${code}` : ROUTES.foodEdit })
 }
 
 async function addFood(food: FoodVo): Promise<void> {
@@ -480,11 +481,11 @@ function initialOf(name: string): string {
 }
 
 function goBody(): void {
-  uni.switchTab({ url: '/pages/body/index' })
+  uni.switchTab({ url: TAB_ROUTES.body })
 }
 
 function goPlan(): void {
-  uni.switchTab({ url: '/pages/plan/index' })
+  uni.switchTab({ url: TAB_ROUTES.plan })
 }
 </script>
 

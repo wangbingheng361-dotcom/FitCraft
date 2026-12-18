@@ -37,6 +37,7 @@ import {
   WORKOUT_OPTIONS,
   WORKOUT_SHORT_LABELS,
 } from '@/constants/labels'
+import { TAB_ROUTES } from '@/constants/routes'
 import { showError } from '@/utils/feedback'
 
 /**
@@ -330,7 +331,7 @@ function handlePlanError(error: unknown): void {
 }
 
 function goBody(): void {
-  uni.switchTab({ url: '/pages/body/index' })
+  uni.switchTab({ url: TAB_ROUTES.body })
 }
 
 function signed(value: number): string {
