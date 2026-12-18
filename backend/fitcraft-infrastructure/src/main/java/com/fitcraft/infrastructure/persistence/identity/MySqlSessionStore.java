@@ -1,11 +1,9 @@
-package com.fitcraft.infrastructure.session;
+package com.fitcraft.infrastructure.persistence.identity;
 
 import static com.fitcraft.infrastructure.persistence.identity.table.UserSessionRowTableDef.USER_SESSION_ROW;
 
 import com.fitcraft.application.identity.SessionStore;
 import com.fitcraft.application.identity.SessionTicket;
-import com.fitcraft.infrastructure.persistence.identity.UserSessionMapper;
-import com.fitcraft.infrastructure.persistence.identity.UserSessionRow;
 import com.mybatisflex.core.query.QueryWrapper;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;

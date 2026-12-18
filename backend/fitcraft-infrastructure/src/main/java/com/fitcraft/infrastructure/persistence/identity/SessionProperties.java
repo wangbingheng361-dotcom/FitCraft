@@ -1,4 +1,4 @@
-package com.fitcraft.infrastructure.session;
+package com.fitcraft.infrastructure.persistence.identity;
 
 import java.time.Duration;
 import org.springframework.boot.context.properties.ConfigurationProperties;

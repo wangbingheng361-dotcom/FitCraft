@@ -1,4 +1,4 @@
-package com.fitcraft.infrastructure.session;
+package com.fitcraft.infrastructure.persistence.identity;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -6,8 +6,6 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.fitcraft.application.identity.SessionTicket;
-import com.fitcraft.infrastructure.persistence.identity.UserSessionMapper;
-import com.fitcraft.infrastructure.persistence.identity.UserSessionRow;
 import com.mybatisflex.core.query.QueryWrapper;
 import java.time.Clock;
 import java.time.Duration;

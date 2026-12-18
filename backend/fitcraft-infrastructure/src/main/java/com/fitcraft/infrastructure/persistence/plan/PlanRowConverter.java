@@ -7,7 +7,7 @@ import com.fitcraft.domain.plan.PlanTemplate;
 import com.fitcraft.domain.plan.UserPlan;
 import com.fitcraft.domain.plan.WeeklySchedule;
 import com.fitcraft.domain.training.WorkoutType;
-import com.fitcraft.infrastructure.persistence.DelimitedColumns;
+import com.fitcraft.infrastructure.persistence.shared.DelimitedColumns;
 import java.util.List;
 import org.mapstruct.Mapper;
 import org.mapstruct.Mapping;

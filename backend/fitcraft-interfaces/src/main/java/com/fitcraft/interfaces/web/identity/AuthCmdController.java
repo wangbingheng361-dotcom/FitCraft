@@ -1,9 +1,11 @@
-package com.fitcraft.interfaces.web.auth;
+package com.fitcraft.interfaces.web.identity;
 
 import com.fitcraft.application.identity.AuthAppService;
 import com.fitcraft.application.identity.LoginVo;
 import com.fitcraft.application.identity.WeChatLoginCmd;
-import com.fitcraft.interfaces.web.Result;
+import com.fitcraft.interfaces.web.auth.BearerTokens;
+import com.fitcraft.interfaces.web.auth.PublicApi;
+import com.fitcraft.interfaces.web.shared.Result;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.HttpServletRequest;

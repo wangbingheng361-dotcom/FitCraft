@@ -1,4 +1,4 @@
-package com.fitcraft.config;
+package com.fitcraft.bootstrap.config;
 
 import com.fitcraft.domain.body.MetabolismCalculator;
 import com.fitcraft.domain.nutrition.DietEvaluator;

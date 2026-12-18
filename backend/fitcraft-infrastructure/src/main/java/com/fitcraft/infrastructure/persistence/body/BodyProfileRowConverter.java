@@ -2,7 +2,7 @@ package com.fitcraft.infrastructure.persistence.body;
 
 import com.fitcraft.domain.body.BodyProfile;
 import com.fitcraft.domain.body.Injury;
-import com.fitcraft.infrastructure.persistence.DelimitedColumns;
+import com.fitcraft.infrastructure.persistence.shared.DelimitedColumns;
 import java.util.Set;
 import org.mapstruct.Mapper;
 import org.mapstruct.Mapping;

@@ -14,11 +14,49 @@ import com.tngtech.archunit.lang.ArchRule;
  *
  * <p>规则口径见 AGENTS.md §3；Maven 模块依赖已经挡住大部分反向依赖，这里补齐模块内看不出的约束.
  *
+ * <p>包结构：基础设施层先按技术分（persistence、wechat），持久化再按上下文分.
+ *
+ * <p>persistence 下的 table 子包是 MyBatis-Flex APT 生成的 TableDef.
+ *
+ * <p>接口层的 auth 是全局鉴权机制（拦截器、@CurrentUser、@PublicApi），不是上下文.
+ *
  * @author wbh.
  * @since 2026/12/15 06:57:20.
  */
 @AnalyzeClasses(packages = "com.fitcraft", importOptions = ImportOption.DoNotIncludeTests.class)
 class ArchitectureTest {
+
+  /** 限界上下文包名，各层同名（AGENTS.md §3.1）. */
+  private static final String CONTEXTS = "(identity|body|report|nutrition|training|plan)";
+
+  /** 上下文包或 shared 包；shared 放跨上下文共享的代码. */
+  private static final String CONTEXT_OR_SHARED = "(" + CONTEXTS + "|shared)";
+
+  /** 包内直接放的类名（含内部类），不允许再往下分子包. */
+  private static final String CLASS_NAME = "\\.[^.]+";
+
+  /** 允许的类全名：层 → 上下文 → 类，层的根包不直接放类（例外见类注释）. */
+  private static final String PACKAGE_LAYOUT =
+      "com\\.fitcraft\\.(FitCraftApplication.*"
+          + "|bootstrap\\.config"
+          + CLASS_NAME
+          + "|domain\\."
+          + CONTEXT_OR_SHARED
+          + CLASS_NAME
+          + "|application\\."
+          + CONTEXT_OR_SHARED
+          + CLASS_NAME
+          + "|infrastructure\\.persistence\\."
+          + CONTEXT_OR_SHARED
+          + "(\\.table)?"
+          + CLASS_NAME
+          + "|infrastructure\\.wechat"
+          + CLASS_NAME
+          + "|interfaces\\.web\\.("
+          + CONTEXT_OR_SHARED
+          + "|auth)"
+          + CLASS_NAME
+          + ")";
 
   /** 分层依赖方向：interfaces → application → domain ← infrastructure，bootstrap 只做装配. */
   @ArchTest
@@ -34,7 +72,7 @@ class ArchitectureTest {
           .layer("Infrastructure")
           .definedBy("com.fitcraft.infrastructure..")
           .layer("Bootstrap")
-          .definedBy("com.fitcraft", "com.fitcraft.config..")
+          .definedBy("com.fitcraft", "com.fitcraft.bootstrap..")
           .whereLayer("Interfaces")
           .mayOnlyBeAccessedByLayers("Bootstrap")
           .whereLayer("Infrastructure")
@@ -100,14 +138,14 @@ class ArchitectureTest {
           .onlyBeAccessed()
           .byAnyPackage("com.fitcraft.infrastructure..");
 
-  /** 控制器统一放在接口层. */
+  /** 控制器按上下文放在接口层 interfaces.web.<上下文>，不放进 shared、auth. */
   @ArchTest
   static final ArchRule CONTROLLERS_LIVE_IN_INTERFACES =
       classes()
           .that()
           .haveSimpleNameEndingWith("Controller")
           .should()
-          .resideInAPackage("com.fitcraft.interfaces.web..");
+          .haveNameMatching("com\\.fitcraft\\.interfaces\\.web\\." + CONTEXTS + CLASS_NAME);
 
   /** 控制器按读写拆分：写接口 XxxCmdController，读接口 XxxQueryController. */
   @ArchTest
@@ -128,4 +166,9 @@ class ArchitectureTest {
           .haveSimpleNameEndingWith("RepositoryImpl")
           .should()
           .resideInAPackage("com.fitcraft.infrastructure.persistence..");
+
+  /** 包结构按「层 → 限界上下文」组织，各层的上下文包同名；新增上下文时同步 CONTEXTS 与 AGENTS.md §3.1. */
+  @ArchTest
+  static final ArchRule PACKAGES_FOLLOW_LAYER_AND_CONTEXT =
+      classes().should().haveNameMatching(PACKAGE_LAYOUT).because("包名统一才能按上下文定位代码，杂项类不堆在层的根包里");
 }

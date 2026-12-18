@@ -1,4 +1,4 @@
-package com.fitcraft.infrastructure.persistence;
+package com.fitcraft.infrastructure.persistence.shared;
 
 import org.mybatis.spring.annotation.MapperScan;
 import org.springframework.context.annotation.Configuration;

@@ -51,9 +51,19 @@ interfaces ──> application ──> domain <── infrastructure
       └──────────── bootstrap 装配全部 ────────────┘
 ```
 
-- 依赖方向由 Maven 模块依赖保证，再由 `fitcraft-bootstrap` 的 `ArchitectureTest`（ArchUnit）兜底：分层依赖、领域层不依赖框架、应用层不依赖 Web/持久化、接口层不直接访问仓储、`XxxRow` 不出基础设施层、Controller 必须按 Cmd/Query 拆分且只在接口层、`XxxRepositoryImpl` 只在基础设施层。
+- 依赖方向由 Maven 模块依赖保证，再由 `fitcraft-bootstrap` 的 `ArchitectureTest`（ArchUnit）兜底：分层依赖、领域层不依赖框架、应用层不依赖 Web/持久化、接口层不直接访问仓储、`XxxRow` 不出基础设施层、Controller 必须按 Cmd/Query 拆分且放在 `interfaces.web.<上下文>`、`XxxRepositoryImpl` 只在基础设施层、所有类都在下表允许的包里。
 - 新增的分层约束**写进 `ArchitectureTest`**，不要只写在文档里。
-- 包按「层 → 限界上下文」组织：`com.fitcraft.<layer>.<context>`，如 `com.fitcraft.domain.body`、`com.fitcraft.infrastructure.persistence.body`。跨上下文共享的只放 `domain.shared`。
+- 包按「层 → 限界上下文」组织：`com.fitcraft.<layer>.<context>`，如 `com.fitcraft.domain.body`、`com.fitcraft.infrastructure.persistence.body`。各层的上下文包同名（`identity`、`body`、`report`、`nutrition`、`training`、`plan`），跨上下文共享的放各层的 `shared`。层的根包不直接放类，上下文包下不再分子包。
+
+| 模块 | 允许的包 | 放什么 |
+|---|---|---|
+| domain | `domain.<上下文>`、`domain.shared` | 聚合、值对象、领域服务、仓储接口、错误码；`shared` 放 `BusinessException`、`ErrorCode`、`DecimalRange` |
+| application | `application.<上下文>` | 应用服务、Cmd / Query / Vo、Assembler、出站端口（如 `identity.SessionStore`） |
+| infrastructure | `infrastructure.persistence.<上下文>`、`infrastructure.persistence.shared`、`infrastructure.wechat` | 先按技术、再按上下文分：Row / Mapper / RowConverter / RepositoryImpl 与会话存储 `MySqlSessionStore` 放 `persistence.<上下文>`（APT 生成的 TableDef 在其下的 `table` 子包），`PersistenceConfig`、`DelimitedColumns` 放 `persistence.shared`，微信客户端放 `wechat` |
+| interfaces | `interfaces.web.<上下文>`、`interfaces.web.shared`、`interfaces.web.auth` | Controller 放 `web.<上下文>`；`Result`、`GlobalExceptionHandler`、Web 与 OpenAPI 配置放 `web.shared`；全局鉴权机制（拦截器、`@CurrentUser`、`@PublicApi`）放 `web.auth` |
+| bootstrap | `com.fitcraft`（只放 `FitCraftApplication`）、`bootstrap.config` | 主类留在根包以扫描全部模块；`ClockConfig`、`DomainServiceConfig` 放 `bootstrap.config` |
+
+- 新增上下文或包时，同步上表和 `ArchitectureTest` 的 `CONTEXTS` / `PACKAGE_LAYOUT`；测试类与被测类同包。
 
 ### 3.2 命名体系
 

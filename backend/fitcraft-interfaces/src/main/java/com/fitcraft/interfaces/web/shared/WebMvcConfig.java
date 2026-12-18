@@ -1,4 +1,4 @@
-package com.fitcraft.interfaces.web;
+package com.fitcraft.interfaces.web.shared;
 
 import com.fitcraft.interfaces.web.auth.AuthInterceptor;
 import com.fitcraft.interfaces.web.auth.CurrentUserArgumentResolver;

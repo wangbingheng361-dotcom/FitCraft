@@ -1,4 +1,4 @@
-package com.fitcraft.interfaces.web;
+package com.fitcraft.interfaces.web.shared;
 
 import io.swagger.v3.oas.models.Components;
 import io.swagger.v3.oas.models.OpenAPI;

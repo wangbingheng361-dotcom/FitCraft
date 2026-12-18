@@ -1,4 +1,4 @@
-package com.fitcraft.config;
+package com.fitcraft.bootstrap.config;
 
 import java.time.Clock;
 import java.time.ZoneId;

@@ -2,8 +2,8 @@ package com.fitcraft.interfaces.web.report;
 
 import com.fitcraft.application.report.BodyReportQueryService;
 import com.fitcraft.application.report.BodyReportVo;
-import com.fitcraft.interfaces.web.Result;
 import com.fitcraft.interfaces.web.auth.CurrentUser;
+import com.fitcraft.interfaces.web.shared.Result;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.tags.Tag;

@@ -1,4 +1,4 @@
-package com.fitcraft.interfaces.web;
+package com.fitcraft.interfaces.web.shared;
 
 import com.fitcraft.domain.shared.CommonErrorCode;
 import com.fitcraft.domain.shared.ErrorCode;

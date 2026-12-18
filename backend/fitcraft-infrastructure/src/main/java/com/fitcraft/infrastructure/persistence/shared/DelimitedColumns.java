@@ -1,4 +1,4 @@
-package com.fitcraft.infrastructure.persistence;
+package com.fitcraft.infrastructure.persistence.shared;
 
 import java.util.Arrays;
 import java.util.Collection;

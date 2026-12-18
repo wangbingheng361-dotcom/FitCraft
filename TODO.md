@@ -130,6 +130,7 @@
 
 ## 已完成
 
+- [x] 后端包结构规整：启动配置移到 `bootstrap.config`，会话存储并入 `persistence.identity`，登录接口移到 `interfaces.web.identity`，各层根包里的共享类移到 `shared`；`ArchitectureTest` 新增包布局规则并收紧 Controller 位置（AGENTS.md §3.1）
 - [x] 后端 DDD 五模块骨架：MyBatis-Flex、Flyway、Redis、MapStruct；Spotless、Checkstyle、ArchUnit 在构建中强制执行
 - [x] identity：微信登录（dev 登录桩）、Redis 会话、登出
 - [x] identity：会话由 Redis 改存 MySQL `user_session`（V15），后端不再依赖 Redis，微信云托管无需购买 Redis

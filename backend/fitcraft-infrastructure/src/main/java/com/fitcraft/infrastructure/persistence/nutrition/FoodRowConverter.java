@@ -3,7 +3,7 @@ package com.fitcraft.infrastructure.persistence.nutrition;
 import com.fitcraft.domain.nutrition.Food;
 import com.fitcraft.domain.nutrition.Macronutrients;
 import com.fitcraft.domain.nutrition.NutritionFacts;
-import com.fitcraft.infrastructure.persistence.DelimitedColumns;
+import com.fitcraft.infrastructure.persistence.shared.DelimitedColumns;
 import java.util.List;
 import org.mapstruct.Mapper;
 import org.mapstruct.Mapping;
