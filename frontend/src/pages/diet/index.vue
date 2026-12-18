@@ -477,7 +477,7 @@ function imageOf(code: string): string {
   return `/static/foods/${code}.jpg`
 }
 
-/** 原型自带的 35 种系统食材有配图. */
+/** 已配置静态配图的系统食材编码集合见 constants/foods.ts. */
 function hasImage(code: string): boolean {
   return FOOD_IMAGE_CODES.has(code)
 }
