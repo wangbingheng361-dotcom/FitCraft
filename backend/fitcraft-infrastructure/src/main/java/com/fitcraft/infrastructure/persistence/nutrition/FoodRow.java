@@ -62,8 +62,11 @@ public class FoodRow {
   /** 推荐单份克重，单位 g. */
   private Integer defaultGrams;
 
-  /** 手掌法份量描述. */
-  private String handPortion;
+  /** 份量单位，如 拳、个、碗. */
+  private String portionUnit;
+
+  /** 每个份量单位约合的克重，单位 g. */
+  private BigDecimal portionUnitGrams;
 
   /** 展示标签，逗号分隔. */
   private String tags;

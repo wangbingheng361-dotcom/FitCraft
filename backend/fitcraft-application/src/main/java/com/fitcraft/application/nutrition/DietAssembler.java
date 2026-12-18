@@ -10,6 +10,7 @@ import com.fitcraft.domain.nutrition.Meal;
 import com.fitcraft.domain.nutrition.MealInspiration;
 import com.fitcraft.domain.nutrition.MealItem;
 import com.fitcraft.domain.nutrition.NutritionFacts;
+import com.fitcraft.domain.nutrition.PortionUnit;
 import com.fitcraft.domain.nutrition.SwapOption;
 import com.fitcraft.domain.plan.MealBudget;
 import java.util.List;
@@ -80,7 +81,8 @@ public interface DietAssembler {
   @Mapping(target = "foodCode", source = "food.code")
   @Mapping(target = "foodName", source = "food.name")
   @Mapping(target = "category", source = "food.category")
-  @Mapping(target = "handPortion", source = "food.handPortion")
+  @Mapping(target = "handPortion", expression = "java(item.handPortion())")
+  @Mapping(target = "portionUnit", source = "food.portionUnit")
   @Mapping(target = "highGi", expression = "java(item.isHighGi())")
   @Mapping(target = "warning", source = "food.warning")
   @Mapping(target = "warningLabel", source = "food.warning.label")
@@ -93,6 +95,16 @@ public interface DietAssembler {
    * @return 食材视图.
    */
   List<DietItemVo> toItemVos(List<MealItem> items);
+
+  /**
+   * 份量单位转视图，附带由领域模型算出的份数范围.
+   *
+   * @param unit 份量单位.
+   * @return 份量单位视图.
+   */
+  default PortionUnitVo toUnitVo(PortionUnit unit) {
+    return new PortionUnitVo(unit.name(), unit.grams(), unit.minUnits(), unit.maxUnits());
+  }
 
   /**
    * 营养成分转视图，三大营养素拍平.
@@ -145,7 +157,7 @@ public interface DietAssembler {
    */
   @Mapping(target = "foodCode", source = "food.code")
   @Mapping(target = "foodName", source = "food.name")
-  @Mapping(target = "handPortion", source = "food.handPortion")
+  @Mapping(target = "handPortion", expression = "java(option.handPortion())")
   @Mapping(target = "custom", source = "food.custom")
   SwapOptionVo toSwapVo(SwapOption option);
 

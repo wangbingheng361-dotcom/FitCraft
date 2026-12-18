@@ -32,7 +32,7 @@ class CustomFoodTest {
     return spec(" 自制鸡肉丸 ", SwapGroup.LEAN_PROTEIN, 150, "20.25/5/5.5");
   }
 
-  /** 创建自定义食材：名称去掉首尾空白，大类由换菜分组决定，营养素统一到 0.1g，未填手掌估算时为“约 120g”. */
+  /** 创建自定义食材：名称去掉首尾空白，大类由换菜分组决定，营养素统一到 0.1g，未填份量单位时 1份即推荐单份 120g. */
   @Test
   void createCustom_validSpec_derivesCategoryAndDefaults() {
     Food food = Food.createCustom("c_meatballs", OWNER, meatballs());
@@ -40,7 +40,8 @@ class CustomFoodTest {
     assertThat(food.getName()).isEqualTo("自制鸡肉丸");
     assertThat(food.getCategory()).isEqualTo(FoodCategory.PROTEIN);
     assertThat(food.getNutritionPer100g().macros().proteinG()).isEqualByComparingTo("20.3");
-    assertThat(food.getHandPortion()).isEqualTo("约120g");
+    assertThat(food.getPortionUnit()).isEqualTo(new PortionUnit("份", new BigDecimal("120")));
+    assertThat(food.describePortion(120)).isEqualTo("1份");
     assertThat(food.isCustom()).isTrue();
     assertThat(food.defaultPortionNutrition().energyKcal()).isEqualTo(180);
   }
@@ -80,6 +81,46 @@ class CustomFoodTest {
     assertOutOfRange(() -> spec("  ", SwapGroup.STAPLE, 100, "1/20/1"), "请填写食材名称");
     assertOutOfRange(
         () -> spec("超长名字".repeat(5), SwapGroup.STAPLE, 100, "1/20/1"), "名称最多 16 个字，当前为 20 个字");
+  }
+
+  /** 填了份量单位而没填每单位克重时，1个单位即推荐单份：鸡肉丸按“个”记，1个 120g. */
+  @Test
+  void spec_unitWithoutGrams_usesDefaultGrams() {
+    CustomFoodSpec spec =
+        new CustomFoodSpec(
+            "自制鸡肉丸",
+            SwapGroup.LEAN_PROTEIN,
+            new NutritionFacts(
+                150,
+                new Macronutrients(BigDecimal.TEN, BigDecimal.ONE, BigDecimal.ONE),
+                BigDecimal.ZERO,
+                300),
+            GlycemicIndex.LOW,
+            120,
+            " 个 ",
+            null);
+
+    assertThat(spec.portionUnit()).isEqualTo(new PortionUnit("个", new BigDecimal("120")));
+  }
+
+  /** 份量单位带数字时提示只填单位. */
+  @Test
+  void spec_unitWithDigits_throws() {
+    assertOutOfRange(
+        () ->
+            new CustomFoodSpec(
+                "自制鸡肉丸",
+                SwapGroup.LEAN_PROTEIN,
+                new NutritionFacts(
+                    150,
+                    new Macronutrients(BigDecimal.TEN, BigDecimal.ONE, BigDecimal.ONE),
+                    BigDecimal.ZERO,
+                    300),
+                GlycemicIndex.LOW,
+                120,
+                "2个",
+                new BigDecimal("60")),
+        "份量单位不要带数字，如填“根”而不是“1根”");
   }
 
   /** 系统食材所有人可见；自定义食材只有本人可见. */
@@ -167,6 +208,7 @@ class CustomFoodTest {
         new NutritionFacts(kcal, facts, new BigDecimal("0.8"), 300),
         GlycemicIndex.LOW,
         120,
+        null,
         null);
   }
 

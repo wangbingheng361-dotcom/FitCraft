@@ -19,4 +19,13 @@ public record SwapOption(Food food, int grams, NutritionFacts nutrition, int kca
     Objects.requireNonNull(food, "food");
     Objects.requireNonNull(nutrition, "nutrition");
   }
+
+  /**
+   * 按换算后的克重生成份量描述，如 约1.5拳.
+   *
+   * @return 份量描述.
+   */
+  public String handPortion() {
+    return food.describePortion(grams);
+  }
 }

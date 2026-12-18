@@ -1,6 +1,7 @@
 package com.fitcraft.domain.nutrition;
 
 import com.fitcraft.domain.shared.BusinessException;
+import java.math.BigDecimal;
 import java.util.List;
 import java.util.Objects;
 import lombok.AccessLevel;
@@ -49,8 +50,8 @@ public final class Food {
   /** 推荐单份克重，单位 g. */
   private final int defaultGrams;
 
-  /** 手掌法份量描述，如 1拳、1掌心，供不称重的用户估算. */
-  private final String handPortion;
+  /** 份量单位，如 1拳约 150g，供不称重的用户按份数记录与估算. */
+  private final PortionUnit portionUnit;
 
   /** 展示标签，如 低GI、高蛋白. */
   private final List<String> tags;
@@ -154,7 +155,7 @@ public final class Food {
         .nutritionPer100g(spec.nutritionPer100g())
         .glycemicIndex(spec.glycemicIndex())
         .defaultGrams(spec.defaultGrams())
-        .handPortion(spec.handPortion())
+        .portionUnit(spec.portionUnit())
         .tags(List.of())
         .ownerUserId(ownerUserId)
         .build();
@@ -168,6 +169,27 @@ public final class Food {
    */
   public NutritionFacts nutritionFor(int grams) {
     return nutritionPer100g.forGrams(grams);
+  }
+
+  /**
+   * 按克重生成份量描述，如 1拳、约1.5拳、半个.
+   *
+   * @param grams 克重，单位 g.
+   * @return 份量描述.
+   */
+  public String describePortion(int grams) {
+    return portionUnit.describe(grams);
+  }
+
+  /**
+   * 按份数换算克重，如 1.5拳米饭为 225g.
+   *
+   * @param units 份数，按半份调整.
+   * @return 克重，单位 g.
+   * @throws BusinessException 份数不是半份的整数倍或超出可选范围时（4003）.
+   */
+  public int gramsForUnits(BigDecimal units) {
+    return portionUnit.gramsFor(units);
   }
 
   /**

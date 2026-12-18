@@ -72,6 +72,10 @@ public class SaveCustomFoodCmd {
   @NotNull(message = "请填写推荐单份克重")
   private Integer defaultGrams;
 
-  /** 手掌估算描述，如 1拳；不填时为“约 N g”. */
-  private String handPortion;
+  /** 份量单位，如 根、包、个；不填时为“份”. */
+  private String portionUnit;
+
+  /** 每个份量单位的克重，单位 g；不填时为推荐单份克重. */
+  @Digits(integer = 4, fraction = 2, message = "每份量单位克重最多 4 位整数、2 位小数")
+  private BigDecimal portionUnitGrams;
 }

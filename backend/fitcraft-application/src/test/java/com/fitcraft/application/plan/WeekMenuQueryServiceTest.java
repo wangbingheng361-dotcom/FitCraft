@@ -21,6 +21,7 @@ import com.fitcraft.domain.nutrition.Meal;
 import com.fitcraft.domain.nutrition.MealItem;
 import com.fitcraft.domain.nutrition.MealSlot;
 import com.fitcraft.domain.nutrition.NutritionFacts;
+import com.fitcraft.domain.nutrition.PortionUnit;
 import com.fitcraft.domain.nutrition.SwapGroup;
 import com.fitcraft.domain.plan.DayTargetCalculator;
 import com.fitcraft.domain.plan.MealTemplate;
@@ -206,7 +207,7 @@ class WeekMenuQueryServiceTest {
         .nutritionPer100g(new NutritionFacts(kcalPer100g, none, BigDecimal.ZERO, 0))
         .glycemicIndex(GlycemicIndex.LOW)
         .defaultGrams(100)
-        .handPortion("1份")
+        .portionUnit(new PortionUnit("份", BigDecimal.valueOf(100)))
         .tags(List.of())
         .build();
   }

@@ -3,6 +3,7 @@ package com.fitcraft.infrastructure.persistence.nutrition;
 import com.fitcraft.domain.nutrition.Food;
 import com.fitcraft.domain.nutrition.Macronutrients;
 import com.fitcraft.domain.nutrition.NutritionFacts;
+import com.fitcraft.domain.nutrition.PortionUnit;
 import com.fitcraft.infrastructure.persistence.shared.DelimitedColumns;
 import java.util.List;
 import org.mapstruct.Mapper;
@@ -24,6 +25,7 @@ public interface FoodRowConverter {
    * @return 食材.
    */
   @Mapping(target = "nutritionPer100g", source = ".")
+  @Mapping(target = "portionUnit", source = ".")
   Food toDomain(FoodRow row);
 
   /**
@@ -46,6 +48,8 @@ public interface FoodRowConverter {
   @Mapping(target = "fatG", source = "nutritionPer100g.macros.fatG")
   @Mapping(target = "fiberG", source = "nutritionPer100g.fiberG")
   @Mapping(target = "sodiumMg", source = "nutritionPer100g.sodiumMg")
+  @Mapping(target = "portionUnit", source = "portionUnit.name")
+  @Mapping(target = "portionUnitGrams", source = "portionUnit.grams")
   @Mapping(target = "sortOrder", ignore = true)
   @Mapping(target = "enabled", ignore = true)
   FoodRow toRow(Food food);
@@ -61,6 +65,16 @@ public interface FoodRowConverter {
   default NutritionFacts toNutrition(FoodRow row) {
     Macronutrients macros = new Macronutrients(row.getProteinG(), row.getCarbsG(), row.getFatG());
     return new NutritionFacts(row.getEnergyKcal(), macros, row.getFiberG(), row.getSodiumMg());
+  }
+
+  /**
+   * 份量单位列组装为值对象.
+   *
+   * @param row 表映射对象.
+   * @return 份量单位.
+   */
+  default PortionUnit toPortionUnit(FoodRow row) {
+    return new PortionUnit(row.getPortionUnit(), row.getPortionUnitGrams());
   }
 
   /**

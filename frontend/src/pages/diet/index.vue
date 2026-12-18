@@ -15,7 +15,7 @@ import {
   resetDietDay,
   saveDietDay,
 } from '@/api/diet'
-import { listFoods } from '@/api/food'
+import { listFoods, previewPortion, type PortionAmount } from '@/api/food'
 import { ApiError } from '@/api/http'
 import { PlanErrorCode } from '@/api/plan'
 import type {
@@ -32,8 +32,11 @@ import type {
   FoodVo,
   MealInspirationVo,
   MealSlot,
+  PortionPreviewVo,
+  PortionUnitVo,
   SwapOptionVo,
 } from '@/api/types'
+import ScaleRuler from '@/components/ScaleRuler.vue'
 import {
   DIET_GRADE_TONES,
   DIET_STATUS_TONES,
@@ -50,13 +53,34 @@ import { macroCells } from '@/utils/nutrition'
  * 评分、把关提醒、换菜克重、对冲建议都由后端领域层算好下发，页面只负责展示和交互。
  */
 
-type SheetKind = 'add' | 'swap' | 'inspiration' | 'copy' | 'guide' | 'rescue'
+type SheetKind = 'add' | 'swap' | 'inspiration' | 'copy' | 'guide' | 'rescue' | 'portion'
 
-/** 步进按钮每次增减的克重，与原型一致. */
-const GRAM_STEP = 20
-/** 步进按钮可调的克重范围，与原型一致；整体范围由后端校验. */
-const STEPPER_MIN = 20
-const STEPPER_MAX = 600
+/** 调整份量的方式：按克重（精确到 1g）或按份量单位（半份为步长）. */
+type PortionTab = 'grams' | 'units'
+
+/** 正在调整份量的食材：从餐单里点开是修改，从食材库点开是添加. */
+interface PortionTarget {
+  mode: 'add' | 'edit'
+  slot: MealSlot
+  /** 修改时为餐次里的序号，添加时为 -1. */
+  index: number
+  foodCode: string
+  foodName: string
+  unit: PortionUnitVo
+  /** 打开时的克重；修改时没有变化就不保存. */
+  originalGrams: number
+}
+
+/** 单份克重的刻度范围，与后端 MealItem 一致；越界时以后端提示为准. */
+const GRAMS_MIN = 10
+const GRAMS_MAX = 1000
+/** 克重刻度每 10g 标一个数字；份量刻度以半份为步长，每 1 份标一个数字. */
+const GRAMS_LABEL_EVERY = 10
+const UNIT_STEP = 0.5
+const UNITS_LABEL_EVERY = 2
+const UNIT_TICK_PX = 24
+/** 停止滑动后多久请求份量预览 ms. */
+const PREVIEW_DELAY_MS = 250
 /** 大餐对冲滑块，与原型一致. */
 const RESCUE_MIN = 200
 const RESCUE_MAX = 1500
@@ -83,6 +107,15 @@ const inspirations = ref<MealInspirationVo[]>([])
 const guides = ref<EatingOutGuideVo[]>([])
 const rescueKcal = ref(500)
 const rescue = ref<CheatMealRescueVo | null>(null)
+const portion = ref<PortionTarget | null>(null)
+const portionTab = ref<PortionTab>('grams')
+const portionGrams = ref(0)
+const portionUnits = ref(0)
+const preview = ref<PortionPreviewVo | null>(null)
+let previewSeq = 0
+let previewTimer: ReturnType<typeof setTimeout> | undefined
+let pendingAmount: PortionAmount | null = null
+let previewInFlight: Promise<void> = Promise.resolve()
 
 const evaluation = computed(() => day.value?.evaluation ?? null)
 const targets = computed(() => day.value?.targets ?? null)
@@ -142,6 +175,10 @@ const sheetTitle = computed(() => {
       return '外食点单红绿灯'
     case 'rescue':
       return '大餐 48 小时温和对冲'
+    case 'portion':
+      return portion.value?.mode === 'add'
+        ? `${portion.value.foodName} · 添加到${addSlotLabel.value}`
+        : `调整 ${portion.value?.foodName ?? ''}`
     default:
       return ''
   }
@@ -260,18 +297,171 @@ function mealOf(meals: DietMealCmd[], slot: MealSlot): DietMealCmd {
   return created
 }
 
-function adjustGrams(slot: MealSlot, index: number, delta: number): void {
-  const item = day.value?.meals.find((meal) => meal.slot === slot)?.items[index]
-  if (!item) {
-    return
-  }
-  const grams = Math.max(STEPPER_MIN, Math.min(STEPPER_MAX, item.grams + delta))
-  if (grams === item.grams) {
-    return
-  }
-  saveMeals((meals) => {
-    mealOf(meals, slot).items[index].grams = grams
+/** 打开份量面板：切到手掌估算时默认按份量调整，否则按克重. */
+function openPortion(target: PortionTarget): void {
+  portion.value = target
+  portionGrams.value = Math.min(GRAMS_MAX, Math.max(GRAMS_MIN, target.originalGrams))
+  portionUnits.value = target.unit.minUnits
+  portionTab.value = portionMode.value === 'hand' ? 'units' : 'grams'
+  preview.value = null
+  sheet.value = 'portion'
+  previewInFlight = fetchPreview({ grams: portionGrams.value }, true)
+}
+
+function openItemPortion(slot: MealSlot, index: number, item: DietItemVo): void {
+  openPortion({
+    mode: 'edit',
+    slot,
+    index,
+    foodCode: item.foodCode,
+    foodName: item.foodName,
+    unit: item.portionUnit,
+    originalGrams: item.grams,
   })
+}
+
+function openFoodPortion(food: FoodVo): void {
+  openPortion({
+    mode: 'add',
+    slot: addSlot.value,
+    index: -1,
+    foodCode: food.code,
+    foodName: food.name,
+    unit: food.portionUnit,
+    originalGrams: food.defaultGrams,
+  })
+}
+
+/**
+ * 请求份量预览；按份数预览时用后端换算的克重作为要保存的克重。
+ * 只采用最后一次请求的结果，避免慢的旧请求覆盖新值。
+ */
+async function fetchPreview(amount: PortionAmount, syncUnits = false): Promise<void> {
+  const target = portion.value
+  if (!target) {
+    return
+  }
+  const seq = ++previewSeq
+  try {
+    const vo = await previewPortion(target.foodCode, amount)
+    if (seq !== previewSeq || portion.value !== target) {
+      return
+    }
+    preview.value = vo
+    if ('units' in amount) {
+      portionGrams.value = vo.grams
+    }
+    if (syncUnits) {
+      portionUnits.value = clampUnits(target.unit, vo.units)
+    }
+  } catch (error) {
+    if (seq === previewSeq) {
+      showError(error)
+    }
+  }
+}
+
+function schedulePreview(amount: PortionAmount): void {
+  clearTimeout(previewTimer)
+  pendingAmount = amount
+  previewTimer = setTimeout(() => {
+    pendingAmount = null
+    previewInFlight = fetchPreview(amount)
+  }, PREVIEW_DELAY_MS)
+}
+
+/** 确认前把还没发出的预览立即发出并等它返回，保证按份数保存的克重是最新的. */
+async function flushPreview(): Promise<void> {
+  if (pendingAmount) {
+    clearTimeout(previewTimer)
+    const amount = pendingAmount
+    pendingAmount = null
+    previewInFlight = fetchPreview(amount)
+  }
+  await previewInFlight
+}
+
+function clampUnits(unit: PortionUnitVo, units: number): number {
+  return Math.min(unit.maxUnits, Math.max(unit.minUnits, units))
+}
+
+function onGramsChange(grams: number): void {
+  const next = Math.min(GRAMS_MAX, Math.max(GRAMS_MIN, grams))
+  if (next === portionGrams.value) {
+    return
+  }
+  portionGrams.value = next
+  schedulePreview({ grams: next })
+}
+
+function onUnitsChange(units: number): void {
+  const target = portion.value
+  if (!target) {
+    return
+  }
+  const next = clampUnits(target.unit, units)
+  if (next === portionUnits.value) {
+    return
+  }
+  portionUnits.value = next
+  schedulePreview({ units: next })
+}
+
+/** 切换方式不改变要保存的克重：切到份量时从最接近的半份开始. */
+function switchPortionTab(tab: PortionTab): void {
+  const target = portion.value
+  if (!target || tab === portionTab.value) {
+    return
+  }
+  if (tab === 'units' && preview.value) {
+    portionUnits.value = clampUnits(target.unit, preview.value.units)
+  }
+  portionTab.value = tab
+}
+
+async function confirmPortion(): Promise<void> {
+  const target = portion.value
+  if (!target) {
+    return
+  }
+  await flushPreview()
+  const grams = portionGrams.value
+  if (target.mode === 'edit' && grams === target.originalGrams) {
+    closeSheet()
+    return
+  }
+  const saved = await saveMeals(
+    (meals) => {
+      const items = mealOf(meals, target.slot).items
+      if (target.mode === 'edit') {
+        items[target.index].grams = grams
+      } else {
+        items.push({ foodCode: target.foodCode, grams })
+      }
+    },
+    target.mode === 'add' ? `已添加 ${target.foodName} ${grams}g` : undefined,
+  )
+  if (saved) {
+    closeSheet()
+  }
+}
+
+/** 添加时返回食材列表重新挑选. */
+function backToFoods(): void {
+  resetPortion()
+  sheet.value = 'add'
+}
+
+function resetPortion(): void {
+  clearTimeout(previewTimer)
+  pendingAmount = null
+  previewSeq++
+  portion.value = null
+  preview.value = null
+}
+
+function unitsText(units: number): string {
+  return units === UNIT_STEP ? '半' : String(units)
 }
 
 function removeItem(slot: MealSlot, index: number): void {
@@ -445,6 +635,7 @@ async function loadRescue(): Promise<void> {
 }
 
 function closeSheet(): void {
+  resetPortion()
   sheet.value = null
 }
 
@@ -618,14 +809,15 @@ function goPlan(): void {
                 <text v-else-if="item.highGi" class="tag tag-amber">高GI</text>
               </view>
               <text class="item-sub">
-                {{ portionMode === 'grams' ? `${item.grams}g` : item.handPortion }} ·
+                {{ portionMode === 'grams' ? item.handPortion : `${item.grams}g` }} ·
                 <text class="kcal">{{ item.nutrition.energyKcal }}</text> kcal
               </text>
             </view>
-            <view class="stepper">
-              <view class="step-btn" @tap="adjustGrams(meal.slot, index, -GRAM_STEP)">−</view>
-              <text class="step-value">{{ item.grams }}</text>
-              <view class="step-btn" @tap="adjustGrams(meal.slot, index, GRAM_STEP)">+</view>
+            <view class="amount" @tap="openItemPortion(meal.slot, index, item)">
+              <text class="amount-value">
+                {{ portionMode === 'grams' ? `${item.grams}g` : item.handPortion }}
+              </text>
+              <text class="amount-edit">调整</text>
             </view>
             <view class="item-op" @tap="openSwap(meal.slot, index, item)">换</view>
             <view class="item-op item-del" @tap="removeItem(meal.slot, index)">×</view>
@@ -644,11 +836,104 @@ function goPlan(): void {
     <view v-if="sheet" class="mask" @tap="closeSheet">
       <view class="sheet" @tap.stop>
         <view class="sheet-head">
-          <text class="card-title">{{ sheetTitle }}</text>
+          <view class="sheet-title">
+            <text v-if="sheet === 'portion' && portion?.mode === 'add'" class="sheet-back" @tap="backToFoods">
+              ‹ 返回
+            </text>
+            <text class="card-title">{{ sheetTitle }}</text>
+          </view>
           <text class="sheet-close" @tap="closeSheet">关闭</text>
         </view>
 
-        <scroll-view scroll-y class="sheet-body">
+        <view v-if="sheet === 'portion' && portion" class="portion">
+          <view class="portion-tabs">
+            <text
+              class="portion-tab"
+              :class="{ on: portionTab === 'grams' }"
+              @tap="switchPortionTab('grams')"
+            >
+              按克重
+            </text>
+            <text
+              class="portion-tab"
+              :class="{ on: portionTab === 'units' }"
+              @tap="switchPortionTab('units')"
+            >
+              按{{ portion.unit.name }}
+            </text>
+          </view>
+
+          <view class="portion-value">
+            <view
+              class="portion-btn"
+              @tap="
+                portionTab === 'grams' ? onGramsChange(portionGrams - 1) : onUnitsChange(portionUnits - UNIT_STEP)
+              "
+            >
+              −
+            </view>
+            <view class="portion-amount">
+              <text v-if="portionTab === 'grams'" class="portion-num">{{ portionGrams }}</text>
+              <text v-else class="portion-num">{{ unitsText(portionUnits) }}</text>
+              <text class="portion-unit">{{ portionTab === 'grams' ? 'g' : portion.unit.name }}</text>
+            </view>
+            <view
+              class="portion-btn"
+              @tap="
+                portionTab === 'grams' ? onGramsChange(portionGrams + 1) : onUnitsChange(portionUnits + UNIT_STEP)
+              "
+            >
+              +
+            </view>
+          </view>
+          <text class="portion-sub">
+            <template v-if="preview">
+              {{ portionTab === 'grams' ? preview.handPortion : `共 ${preview.grams}g` }}
+            </template>
+            <template v-else>正在换算…</template>
+          </text>
+
+          <ScaleRuler
+            v-if="portionTab === 'grams'"
+            key="grams"
+            :model-value="portionGrams"
+            :min="GRAMS_MIN"
+            :max="GRAMS_MAX"
+            :step="1"
+            :label-every="GRAMS_LABEL_EVERY"
+            @update:model-value="onGramsChange"
+          />
+          <ScaleRuler
+            v-else
+            key="units"
+            :model-value="portionUnits"
+            :min="portion.unit.minUnits"
+            :max="portion.unit.maxUnits"
+            :step="UNIT_STEP"
+            :label-every="UNITS_LABEL_EVERY"
+            :tick-px="UNIT_TICK_PX"
+            @update:model-value="onUnitsChange"
+          />
+
+          <view v-if="preview" class="portion-nutrition">
+            <text class="portion-kcal">
+              <text class="kcal">{{ preview.nutrition.energyKcal }}</text> kcal
+            </text>
+            <view class="macros">
+              <text v-for="cell in macroCells(preview.nutrition)" :key="cell.label" class="macro">
+                {{ cell.label }} <text class="macro-value">{{ cell.value }}</text>
+              </text>
+            </view>
+          </view>
+          <text class="sheet-hint">
+            1{{ portion.unit.name }}约 {{ portion.unit.grams }}g，不方便称重时按{{ portion.unit.name }}估算即可。
+          </text>
+          <button class="btn btn-primary btn-block portion-confirm" :disabled="saving" @tap="confirmPortion">
+            {{ portion.mode === 'add' ? '添加' : '保存' }}
+          </button>
+        </view>
+
+        <scroll-view v-else scroll-y class="sheet-body">
           <template v-if="sheet === 'add'">
             <view class="search-row">
               <input v-model="foodKeyword" class="search" placeholder="搜索食材" confirm-type="search" />
@@ -673,7 +958,7 @@ function goPlan(): void {
                 </view>
               </view>
             </scroll-view>
-            <view v-for="food in filteredFoods" :key="food.code" class="pick" @tap="addFood(food)">
+            <view v-for="food in filteredFoods" :key="food.code" class="pick" @tap="openFoodPortion(food)">
               <view v-if="!hasImage(food.code)" class="pick-thumb pick-initial">{{ initialOf(food.name) }}</view>
               <image v-else class="pick-thumb" :src="imageOf(food.code)" mode="aspectFill" lazy-load />
               <view class="pick-info">
@@ -692,7 +977,7 @@ function goPlan(): void {
                 </view>
               </view>
               <text v-if="food.custom" class="pick-edit" @tap.stop="openFoodEditor(food.code)">编辑</text>
-              <text class="pick-add">+</text>
+              <text class="pick-add" @tap.stop="addFood(food)">+</text>
             </view>
             <view v-if="filteredFoods.length === 0" class="empty">
               {{ mineOnly && !foodKeyword ? '还没有自定义食材，点“+ 新建”按包装营养成分表添加' : '没有匹配的食材' }}
@@ -1109,29 +1394,28 @@ function goPlan(): void {
   color: var(--ink-2);
 }
 
-.stepper {
+/* 份量：点开份量面板，用刻度尺或份量单位调整 */
+.amount {
   display: flex;
+  flex-direction: column;
   align-items: center;
   margin-left: 12rpx;
+  padding: 6rpx 14rpx;
+  min-width: 96rpx;
   border: 1px solid var(--line-strong);
   border-radius: var(--r-sm);
   flex-shrink: 0;
 }
 
-.step-btn {
-  width: 48rpx;
-  height: 48rpx;
-  line-height: 48rpx;
-  text-align: center;
-  font-size: 28rpx;
-  color: var(--ink-2);
+.amount-value {
+  font-size: 24rpx;
+  font-weight: 700;
+  color: var(--ink-1);
 }
 
-.step-value {
-  min-width: 64rpx;
-  text-align: center;
-  font-size: 22rpx;
-  font-weight: 600;
+.amount-edit {
+  font-size: 18rpx;
+  color: var(--brand-dark);
 }
 
 .item-op {
@@ -1200,6 +1484,101 @@ function goPlan(): void {
 .sheet-close {
   font-size: 24rpx;
   color: var(--ink-3);
+}
+
+.sheet-title {
+  display: flex;
+  align-items: center;
+  gap: 12rpx;
+  min-width: 0;
+}
+
+.sheet-back {
+  font-size: 24rpx;
+  color: var(--brand-dark);
+  flex-shrink: 0;
+}
+
+.portion-tabs {
+  display: flex;
+  padding: 6rpx;
+  border-radius: var(--r-sm);
+  background: var(--bg-subtle);
+}
+
+.portion-tab {
+  flex: 1;
+  padding: 12rpx 0;
+  border-radius: 12rpx;
+  text-align: center;
+  font-size: 24rpx;
+  color: var(--ink-2);
+}
+
+.portion-tab.on {
+  background: var(--bg-card);
+  font-weight: 700;
+  color: var(--brand-dark);
+}
+
+.portion-value {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 40rpx;
+  margin-top: 28rpx;
+}
+
+.portion-btn {
+  width: 64rpx;
+  height: 64rpx;
+  line-height: 64rpx;
+  border-radius: 50%;
+  border: 1px solid var(--line-strong);
+  text-align: center;
+  font-size: 32rpx;
+  color: var(--ink-2);
+}
+
+.portion-amount {
+  min-width: 200rpx;
+  text-align: center;
+}
+
+.portion-num {
+  font-size: 64rpx;
+  font-weight: 800;
+  color: var(--ink-1);
+}
+
+.portion-unit {
+  margin-left: 6rpx;
+  font-size: 26rpx;
+  color: var(--ink-2);
+}
+
+.portion-sub {
+  display: block;
+  margin: 4rpx 0 16rpx;
+  text-align: center;
+  font-size: 22rpx;
+  color: var(--ink-3);
+}
+
+.portion-nutrition {
+  margin-top: 12rpx;
+  padding: 16rpx 20rpx;
+  border-radius: var(--r-sm);
+  background: var(--brand-soft);
+}
+
+.portion-kcal {
+  font-size: 22rpx;
+  color: var(--ink-2);
+}
+
+.portion-confirm {
+  margin-top: 20rpx;
 }
 
 .sheet-body {

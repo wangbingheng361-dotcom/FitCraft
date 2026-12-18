@@ -15,7 +15,8 @@ import java.util.List;
  * @param swapGroup 等值换菜分组.
  * @param glycemicIndex 升糖指数等级.
  * @param defaultGrams 推荐单份克重，单位 g.
- * @param handPortion 手掌法份量描述.
+ * @param handPortion 推荐单份的份量描述，如 1拳、半个.
+ * @param portionUnit 份量单位，按份量记录时使用.
  * @param tags 展示标签.
  * @param warning 放纵食物预警，普通食材为 null.
  * @param per100g 每 100g 营养成分.
@@ -32,6 +33,7 @@ public record FoodVo(
     GlycemicIndex glycemicIndex,
     int defaultGrams,
     String handPortion,
+    PortionUnitVo portionUnit,
     List<String> tags,
     FoodWarning warning,
     NutritionVo per100g,

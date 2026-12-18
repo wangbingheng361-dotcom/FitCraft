@@ -7,6 +7,7 @@ import com.fitcraft.domain.nutrition.FoodCategory;
 import com.fitcraft.domain.nutrition.GlycemicIndex;
 import com.fitcraft.domain.nutrition.Macronutrients;
 import com.fitcraft.domain.nutrition.NutritionFacts;
+import com.fitcraft.domain.nutrition.PortionUnit;
 import com.fitcraft.domain.nutrition.SwapGroup;
 import java.math.BigDecimal;
 import java.util.List;
@@ -23,7 +24,7 @@ class FoodAssemblerTest {
   /** 被测转换器. */
   private final FoodAssembler assembler = new FoodAssemblerImpl();
 
-  /** 视图同时带每 100g 与推荐单份营养，单份由领域模型折算. */
+  /** 视图同时带每 100g 与推荐单份营养，单份由领域模型折算；份量描述与份数范围也由领域模型给出. */
   @Test
   void toVo_brownRice_includesPer100gAndDefaultPortion() {
     Food brownRice =
@@ -34,7 +35,7 @@ class FoodAssemblerTest {
             .swapGroup(SwapGroup.STAPLE)
             .glycemicIndex(GlycemicIndex.LOW)
             .defaultGrams(150)
-            .handPortion("1拳")
+            .portionUnit(new PortionUnit("拳", new BigDecimal("150")))
             .tags(List.of("低GI", "慢碳"))
             .nutritionPer100g(
                 new NutritionFacts(
@@ -52,5 +53,9 @@ class FoodAssemblerTest {
     assertThat(vo.defaultPortion().energyKcal()).isEqualTo(174);
     assertThat(vo.defaultPortion().carbsG()).isEqualByComparingTo("36.8");
     assertThat(vo.tags()).containsExactly("低GI", "慢碳");
+    assertThat(vo.handPortion()).isEqualTo("1拳");
+    assertThat(vo.portionUnit().name()).isEqualTo("拳");
+    assertThat(vo.portionUnit().minUnits()).isEqualByComparingTo("0.5");
+    assertThat(vo.portionUnit().maxUnits()).isEqualByComparingTo("6.5");
   }
 }

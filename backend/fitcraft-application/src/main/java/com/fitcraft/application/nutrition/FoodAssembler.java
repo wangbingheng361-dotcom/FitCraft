@@ -3,7 +3,9 @@ package com.fitcraft.application.nutrition;
 import com.fitcraft.domain.nutrition.CustomFoodSpec;
 import com.fitcraft.domain.nutrition.Food;
 import com.fitcraft.domain.nutrition.Macronutrients;
+import com.fitcraft.domain.nutrition.MealItem;
 import com.fitcraft.domain.nutrition.NutritionFacts;
+import com.fitcraft.domain.nutrition.PortionUnit;
 import java.math.BigDecimal;
 import java.util.List;
 import org.mapstruct.Mapper;
@@ -25,9 +27,37 @@ public interface FoodAssembler {
    * @param food 食材.
    * @return 食材视图.
    */
+  @Mapping(
+      target = "handPortion",
+      expression = "java(food.describePortion(food.getDefaultGrams()))")
   @Mapping(target = "per100g", source = "nutritionPer100g")
   @Mapping(target = "defaultPortion", source = "food", qualifiedByName = "defaultPortion")
   FoodVo toVo(Food food);
+
+  /**
+   * 份量预览转视图.
+   *
+   * @param item 按预览份量计算的餐单食材.
+   * @return 份量预览.
+   */
+  default PortionPreviewVo toPreviewVo(MealItem item) {
+    return new PortionPreviewVo(
+        item.food().getCode(),
+        item.grams(),
+        item.food().getPortionUnit().unitsFor(item.grams()),
+        item.handPortion(),
+        toVo(item.nutrition()));
+  }
+
+  /**
+   * 份量单位转视图，附带由领域模型算出的份数范围.
+   *
+   * @param unit 份量单位.
+   * @return 份量单位视图.
+   */
+  default PortionUnitVo toUnitVo(PortionUnit unit) {
+    return new PortionUnitVo(unit.name(), unit.grams(), unit.minUnits(), unit.maxUnits());
+  }
 
   /**
    * 推荐单份营养转视图.
@@ -66,7 +96,8 @@ public interface FoodAssembler {
         per100g,
         cmd.getGlycemicIndex(),
         cmd.getDefaultGrams(),
-        cmd.getHandPortion());
+        cmd.getPortionUnit(),
+        cmd.getPortionUnitGrams());
   }
 
   /**

@@ -78,6 +78,17 @@ class DietReferenceQueryServiceTest {
             tuple("white_rice", 150, 0), tuple("oats", 50, 15), tuple("whole_wheat_bread", 70, -2));
   }
 
+  /** 换菜候选的份量描述按换算后的克重生成：50g 燕麦约 4.5平勺，而不是固定的推荐单份描述. */
+  @Test
+  void findSwaps_brownRice_describesSwappedGrams() {
+    when(foodRepository.findByCodes(List.of("brown_rice"))).thenReturn(foods("brown_rice"));
+    when(foodRepository.findVisibleTo(USER_ID, null)).thenReturn(FOODS);
+
+    List<SwapOptionVo> options = service.findSwaps(USER_ID, "brown_rice", 150);
+
+    assertThat(options).extracting(SwapOptionVo::handPortion).containsExactly("1拳", "约4.5平勺", "2片");
+  }
+
   /** 克重超出范围时由领域层拒绝. */
   @Test
   void findSwaps_gramsOutOfRange_throwsMealOutOfRange() {

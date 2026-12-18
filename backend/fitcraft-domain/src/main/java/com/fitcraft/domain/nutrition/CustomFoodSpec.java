@@ -14,7 +14,8 @@ import java.util.Objects;
  * @param nutritionPer100g 每 100g 的营养成分.
  * @param glycemicIndex 升糖指数等级.
  * @param defaultGrams 推荐单份克重，单位 g.
- * @param handPortion 手掌法份量描述；未填时为“约 N g”.
+ * @param portionUnitName 份量单位，如 根、包；未填时为“份”.
+ * @param portionUnitGrams 每个份量单位的克重，单位 g；未填时为推荐单份克重.
  * @author wbh.
  * @since 2026/12/17 17:02:22.
  */
@@ -24,9 +25,10 @@ public record CustomFoodSpec(
     NutritionFacts nutritionPer100g,
     GlycemicIndex glycemicIndex,
     int defaultGrams,
-    String handPortion) {
+    String portionUnitName,
+    BigDecimal portionUnitGrams) {
 
-  /** 名称与手掌法描述的最大字数. */
+  /** 名称的最大字数. */
   public static final int MAX_TEXT_LENGTH = 16;
 
   /** 每 100g 能量上限，单位 kcal（纯油脂约 884）. */
@@ -50,9 +52,9 @@ public record CustomFoodSpec(
   private static final BigDecimal MAX_MACROS_GRAMS = BigDecimal.valueOf(100);
 
   /**
-   * 校验取值范围，统一精度并补全默认的手掌法描述.
+   * 校验取值范围，统一精度并补全默认的份量单位：不填单位时为“份”，不填每单位克重时为推荐单份.
    *
-   * @throws BusinessException 名称、分组、营养成分或推荐单份超出合理范围时（4006）.
+   * @throws BusinessException 名称、分组、营养成分、推荐单份或份量单位超出合理范围时（4006）.
    */
   public CustomFoodSpec {
     name = requireText(name, "请填写食材名称", "名称");
@@ -66,8 +68,23 @@ public record CustomFoodSpec(
     }
     DEFAULT_GRAMS_RANGE.check(
         BigDecimal.valueOf(defaultGrams), NutritionErrorCode.FOOD_OUT_OF_RANGE, "推荐单份(g)");
-    String portion = handPortion == null ? "" : handPortion.strip();
-    handPortion = portion.isEmpty() ? "约" + defaultGrams + "g" : requireText(portion, "", "手掌估算");
+    PortionUnit unit =
+        new PortionUnit(
+            portionUnitName == null || portionUnitName.isBlank()
+                ? PortionUnit.DEFAULT_NAME
+                : portionUnitName,
+            portionUnitGrams == null ? BigDecimal.valueOf(defaultGrams) : portionUnitGrams);
+    portionUnitName = unit.name();
+    portionUnitGrams = unit.grams();
+  }
+
+  /**
+   * 份量单位.
+   *
+   * @return 已校验的份量单位.
+   */
+  public PortionUnit portionUnit() {
+    return new PortionUnit(portionUnitName, portionUnitGrams);
   }
 
   /**

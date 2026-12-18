@@ -46,7 +46,7 @@ public final class FoodCatalogFixtures {
           food(27, "apple|苹果|VEGGIE|FRUIT_VEG|53,0.3,13.7,0.2,2.4,2|LOW|180|"),
           food(28, "avocado|牛油果|FAT|HEALTHY_FAT|160,2.0,8.5,14.7,6.7,7|LOW|60|"),
           food(29, "mixed_nuts|原味坚果|FAT|HEALTHY_FAT|610,17.0,18.0,52.0,8.0,12|LOW|20|"),
-          food(30, "olive_oil|橄榄油|FAT|HEALTHY_FAT|884,0.0,0.0,100.0,0.0,0|LOW|8|"),
+          food(30, "olive_oil|橄榄油|FAT|HEALTHY_FAT|884,0.0,0.0,100.0,0.0,0|LOW|10|"),
           food(31, "poke_bowl|鸡肉荞麦波奇碗|DINING|MEAL_BOX|118,9.8,13.2,2.9,2.2,220|LOW|380|"),
           food(32, "malatang_clean|清汤自选麻辣烫|DINING|MEAL_BOX|88,6.5,9.0,2.8,2.1,420|MID|450|"),
           food(33, "black_coffee|无糖冰美式|DINING|DRINK|3,0.2,0.5,0.0,0.0,5|LOW|350|"),
@@ -110,7 +110,7 @@ public final class FoodCatalogFixtures {
         .nutritionPer100g(nutrition)
         .glycemicIndex(GlycemicIndex.valueOf(fields[5]))
         .defaultGrams(Integer.parseInt(fields[6]))
-        .handPortion("1份")
+        .portionUnit(new PortionUnit("份", BigDecimal.valueOf(Integer.parseInt(fields[6]))))
         .tags(List.of())
         .warning(fields[7].isEmpty() ? null : FoodWarning.valueOf(fields[7]))
         .build();

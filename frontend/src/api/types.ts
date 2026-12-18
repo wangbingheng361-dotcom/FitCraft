@@ -225,7 +225,9 @@ export interface FoodVo {
   swapGroup: SwapGroup
   glycemicIndex: GlycemicIndex | null
   defaultGrams: number
+  /** 推荐单份的份量描述，如 1拳、半个，由后端按份量单位生成. */
   handPortion: string
+  portionUnit: PortionUnitVo
   tags: string[]
   warning: FoodWarning | null
   per100g: NutritionVo
@@ -249,8 +251,32 @@ export interface SaveCustomFoodCmd {
   sodiumMg: number
   glycemicIndex: GlycemicIndex
   defaultGrams: number
-  /** 选填，不填时为“约 N g”. */
-  handPortion: string | null
+  /** 份量单位，如 根、包；选填，不填时为“份”. */
+  portionUnit: string | null
+  /** 每个份量单位的克重 g；选填，不填时为推荐单份克重. */
+  portionUnitGrams: number | null
+}
+
+/** 食材的份量单位：按份量记录时的刻度范围与换算参考，份数按半份调整. */
+export interface PortionUnitVo {
+  /** 单位名称，如 拳、个、碗. */
+  name: string
+  /** 每个单位约合的克重 g. */
+  grams: number
+  minUnits: number
+  maxUnits: number
+}
+
+/** GET /api/v1/foods/{code}/portion：按克重或份数预览份量，换算与营养由后端领域层计算. */
+export interface PortionPreviewVo {
+  foodCode: string
+  /** 克重 g；按份数预览时为换算后的克重，保存餐单时直接使用. */
+  grams: number
+  /** 最接近的份数（精度 0.5），不到四分之一份时为 0. */
+  units: number
+  /** 份量描述，如 1拳、约1.5拳. */
+  handPortion: string
+  nutrition: NutritionVo
 }
 
 /** 方案的练与吃参数（PlanSettingsVo）；自定义编辑器可直接回填. */
@@ -513,7 +539,9 @@ export interface DietItemVo {
   foodName: string
   category: FoodCategory
   grams: number
+  /** 按克重生成的份量描述，如 2个、约1.5拳. */
   handPortion: string
+  portionUnit: PortionUnitVo
   nutrition: NutritionVo
   highGi: boolean
   warning: FoodWarning | null
@@ -598,6 +626,7 @@ export interface SwapOptionVo {
   foodCode: string
   foodName: string
   grams: number
+  /** 按换算后克重生成的份量描述. */
   handPortion: string
   nutrition: NutritionVo
   /** 与原食材的热量差 kcal，正数表示更高. */

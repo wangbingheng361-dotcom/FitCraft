@@ -47,6 +47,15 @@ public record MealItem(Food food, int grams, NutritionFacts nutrition) {
   }
 
   /**
+   * 按克重生成份量描述，如 2个、约1.5拳.
+   *
+   * @return 份量描述.
+   */
+  public String handPortion() {
+    return food.describePortion(grams);
+  }
+
+  /**
    * 判断是否为高 GI 食材.
    *
    * @return 高 GI 时返回 true.

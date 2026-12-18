@@ -28,7 +28,8 @@ interface FoodForm {
   sodiumMg: string
   glycemicIndex: GlycemicIndex
   defaultGrams: string
-  handPortion: string
+  portionUnit: string
+  portionUnitGrams: string
 }
 
 const ENERGY_UNITS: { value: EnergyUnit; label: string }[] = [
@@ -51,7 +52,8 @@ const form = reactive<FoodForm>({
   sodiumMg: '',
   glycemicIndex: 'MID',
   defaultGrams: '100',
-  handPortion: '',
+  portionUnit: '',
+  portionUnitGrams: '',
 })
 
 const groupIndex = computed(() =>
@@ -93,7 +95,8 @@ function fillForm(food: FoodVo): void {
   form.sodiumMg = String(food.per100g.sodiumMg)
   form.glycemicIndex = food.glycemicIndex ?? 'MID'
   form.defaultGrams = String(food.defaultGrams)
-  form.handPortion = food.handPortion
+  form.portionUnit = food.portionUnit.name
+  form.portionUnitGrams = String(food.portionUnit.grams)
 }
 
 function onGroupChange(e: PickerChange): void {
@@ -120,7 +123,14 @@ function buildCmd(): SaveCustomFoodCmd | null {
     uni.showToast({ title: `请填写${missing[1]}`, icon: 'none' })
     return null
   }
-  const decimals = [form.energy, form.proteinG, form.carbsG, form.fatG, form.fiberG]
+  const decimals = [
+    form.energy,
+    form.proteinG,
+    form.carbsG,
+    form.fatG,
+    form.fiberG,
+    form.portionUnitGrams,
+  ]
   if (decimals.some((value) => value.trim() !== '' && Number.isNaN(Number(value)))) {
     uni.showToast({ title: '请输入有效数字', icon: 'none' })
     return null
@@ -141,7 +151,8 @@ function buildCmd(): SaveCustomFoodCmd | null {
     sodiumMg: Number(form.sodiumMg),
     glycemicIndex: form.glycemicIndex,
     defaultGrams: Number(form.defaultGrams),
-    handPortion: form.handPortion.trim() === '' ? null : form.handPortion.trim(),
+    portionUnit: form.portionUnit.trim() === '' ? null : form.portionUnit.trim(),
+    portionUnitGrams: form.portionUnitGrams.trim() === '' ? null : Number(form.portionUnitGrams),
   }
 }
 
@@ -218,12 +229,21 @@ function confirmDelete(): void {
         <input v-model="form.defaultGrams" class="row-input" type="number" placeholder="如 40" />
       </view>
       <view class="row">
-        <text class="row-label">手掌估算</text>
+        <text class="row-label">份量单位</text>
         <input
-          v-model="form.handPortion"
+          v-model="form.portionUnit"
           class="row-input"
-          maxlength="16"
-          placeholder="选填，如 1根、1拳"
+          maxlength="4"
+          placeholder="选填，如 根、包、个"
+        />
+      </view>
+      <view class="row">
+        <text class="row-label">每{{ form.portionUnit.trim() || '份' }}克重 (g)</text>
+        <input
+          v-model="form.portionUnitGrams"
+          class="row-input"
+          type="digit"
+          placeholder="选填，默认同推荐单份"
         />
       </view>
     </view>
