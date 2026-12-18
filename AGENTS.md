@@ -39,6 +39,7 @@ backend/                     Maven 多模块（groupId com.fitcraft）
   config/checkstyle/         Checkstyle 规则
 frontend/                    uni-app 小程序
 docs/prototype/              交互原型源码（业务规则参考，不参与构建）
+docs/plans/                  功能实现方案（实现前的设计草稿；进度记在 TODO.md，落地后以代码、领域测试和本文件为准）
 .agents/skills/java-style/   Java 规范正文（各代理共用）
 ```
 
