@@ -2,13 +2,15 @@ package com.fitcraft.domain.nutrition;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.util.Comparator;
 import java.util.List;
 
 /**
- * 等值换菜领域服务，口径与原型 {@code engine.js#findSmartSwaps} 一致.
+ * 等值换菜领域服务，克重口径与原型 {@code engine.js#findSmartSwaps} 一致.
  *
- * <p>候选：同一换菜分组或同一大类、且不是放纵食物，按食材库顺序取前 6 个. 克重：蛋白质类按蛋白等值换算（候选每 100g 蛋白超过 3g 时），其余按热量等值换算；结果按 10g
- * 取整并限制在 20~350g. 无状态纯计算，由启动模块注册为单例 Bean.
+ * <p>候选：同一换菜分组或同一大类、且不是放纵食物，同分组的排在前面，同组内按食材库顺序，取前 6 个. 原型直接按食材库顺序取，
+ * 食材库扩充后会出现饮品换成套餐、套餐换成饮品，因此改为同分组优先. 克重：蛋白质类按蛋白等值换算（候选每 100g 蛋白超过 3g 时），其余按热量等值换算；结果按 10g 取整并限制在
+ * 20~350g. 无状态纯计算，由启动模块注册为单例 Bean.
  *
  * @author wbh.
  * @since 2026/12/17 02:30:00.
@@ -41,7 +43,7 @@ public final class SmartSwapFinder {
    *
    * @param current 要替换的一份食材（克重已在合理范围内）.
    * @param catalog 食材库（启用中的食材，按运营排序）.
-   * @return 候选，最多 6 个.
+   * @return 候选，同分组的在前，最多 6 个.
    */
   public List<SwapOption> findSwaps(MealItem current, List<Food> catalog) {
     Food food = current.food();
@@ -51,6 +53,7 @@ public final class SmartSwapFinder {
         .filter(candidate ->
             candidate.getSwapGroup() == food.getSwapGroup()
                 || candidate.getCategory() == food.getCategory())
+        .sorted(Comparator.comparing(candidate -> candidate.getSwapGroup() != food.getSwapGroup()))
         .limit(MAX_OPTIONS)
         .map(candidate -> toOption(food, current.nutrition(), candidate))
         .toList();

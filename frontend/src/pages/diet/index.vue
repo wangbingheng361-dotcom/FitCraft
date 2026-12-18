@@ -40,8 +40,10 @@ import {
   FOOD_CATEGORY_OPTIONS,
   WEEKDAY_LABELS,
 } from '@/constants/labels'
+import { FOOD_IMAGE_CODES } from '@/constants/foods'
 import { ROUTES, TAB_ROUTES } from '@/constants/routes'
 import { showError } from '@/utils/feedback'
+import { macroCells } from '@/utils/nutrition'
 
 /**
  * 饮食：本周每天的餐单与评分。没有调整过的日子是方案推荐餐单，任何调整都会把当天整体保存。
@@ -475,7 +477,12 @@ function imageOf(code: string): string {
   return `/static/foods/${code}.jpg`
 }
 
-/** 自定义食材没有图片，用名称首字作缩略图. */
+/** 原型自带的 35 种系统食材有配图. */
+function hasImage(code: string): boolean {
+  return FOOD_IMAGE_CODES.has(code)
+}
+
+/** 没有配图的食材（新增的系统食材、自定义食材）用名称首字作缩略图. */
 function initialOf(name: string): string {
   return Array.from(name)[0] ?? ''
 }
@@ -603,24 +610,31 @@ function goPlan(): void {
           </text>
         </view>
         <view v-for="(item, index) in meal.items" :key="`${item.foodCode}-${index}`" class="item">
-          <view class="item-info">
-            <view class="item-name">
-              <text>{{ item.foodName }}</text>
-              <text v-if="item.warningLabel" class="tag tag-red">{{ item.warningLabel }}</text>
-              <text v-else-if="item.highGi" class="tag tag-amber">高GI</text>
+          <view class="item-main">
+            <view class="item-info">
+              <view class="item-name">
+                <text>{{ item.foodName }}</text>
+                <text v-if="item.warningLabel" class="tag tag-red">{{ item.warningLabel }}</text>
+                <text v-else-if="item.highGi" class="tag tag-amber">高GI</text>
+              </view>
+              <text class="item-sub">
+                {{ portionMode === 'grams' ? `${item.grams}g` : item.handPortion }} ·
+                <text class="kcal">{{ item.nutrition.energyKcal }}</text> kcal
+              </text>
             </view>
-            <text class="item-sub">
-              {{ portionMode === 'grams' ? `${item.grams}g` : item.handPortion }} ·
-              {{ item.nutrition.energyKcal }} kcal · 蛋白 {{ item.nutrition.proteinG }}g
+            <view class="stepper">
+              <view class="step-btn" @tap="adjustGrams(meal.slot, index, -GRAM_STEP)">−</view>
+              <text class="step-value">{{ item.grams }}</text>
+              <view class="step-btn" @tap="adjustGrams(meal.slot, index, GRAM_STEP)">+</view>
+            </view>
+            <view class="item-op" @tap="openSwap(meal.slot, index, item)">换</view>
+            <view class="item-op item-del" @tap="removeItem(meal.slot, index)">×</view>
+          </view>
+          <view class="macros">
+            <text v-for="cell in macroCells(item.nutrition)" :key="cell.label" class="macro">
+              {{ cell.label }} <text class="macro-value">{{ cell.value }}</text>
             </text>
           </view>
-          <view class="stepper">
-            <view class="step-btn" @tap="adjustGrams(meal.slot, index, -GRAM_STEP)">−</view>
-            <text class="step-value">{{ item.grams }}</text>
-            <view class="step-btn" @tap="adjustGrams(meal.slot, index, GRAM_STEP)">+</view>
-          </view>
-          <view class="item-op" @tap="openSwap(meal.slot, index, item)">换</view>
-          <view class="item-op item-del" @tap="removeItem(meal.slot, index)">×</view>
         </view>
         <view v-if="meal.items.length === 0" class="meal-empty">这一餐还没有食材</view>
         <view class="add-row" @tap="openAdd(meal.slot)">+ 添加食材</view>
@@ -660,7 +674,7 @@ function goPlan(): void {
               </view>
             </scroll-view>
             <view v-for="food in filteredFoods" :key="food.code" class="pick" @tap="addFood(food)">
-              <view v-if="food.custom" class="pick-thumb pick-initial">{{ initialOf(food.name) }}</view>
+              <view v-if="!hasImage(food.code)" class="pick-thumb pick-initial">{{ initialOf(food.name) }}</view>
               <image v-else class="pick-thumb" :src="imageOf(food.code)" mode="aspectFill" lazy-load />
               <view class="pick-info">
                 <view class="pick-title">
@@ -668,9 +682,14 @@ function goPlan(): void {
                   <text v-if="food.custom" class="tag tag-brand pick-mine">我的</text>
                 </view>
                 <text class="pick-sub">
-                  {{ food.defaultGrams }}g · {{ food.handPortion }} ·
-                  {{ food.defaultPortion.energyKcal }} kcal
+                  每份 {{ food.defaultGrams }}g · {{ food.handPortion }} ·
+                  <text class="kcal">{{ food.defaultPortion.energyKcal }}</text> kcal
                 </text>
+                <view class="macros">
+                  <text v-for="cell in macroCells(food.defaultPortion)" :key="cell.label" class="macro">
+                    {{ cell.label }} <text class="macro-value">{{ cell.value }}</text>
+                  </text>
+                </view>
               </view>
               <text v-if="food.custom" class="pick-edit" @tap.stop="openFoodEditor(food.code)">编辑</text>
               <text class="pick-add">+</text>
@@ -682,16 +701,20 @@ function goPlan(): void {
 
           <template v-else-if="sheet === 'swap'">
             <view v-for="option in swapOptions" :key="option.foodCode" class="pick" @tap="chooseSwap(option)">
-              <view v-if="option.custom" class="pick-thumb pick-initial">
+              <view v-if="!hasImage(option.foodCode)" class="pick-thumb pick-initial">
                 {{ initialOf(option.foodName) }}
               </view>
               <image v-else class="pick-thumb" :src="imageOf(option.foodCode)" mode="aspectFill" lazy-load />
               <view class="pick-info">
                 <text class="pick-name">{{ option.foodName }} {{ option.grams }}g</text>
                 <text class="pick-sub">
-                  {{ option.handPortion }} · {{ option.nutrition.energyKcal }} kcal · 蛋白
-                  {{ option.nutrition.proteinG }}g
+                  {{ option.handPortion }} · <text class="kcal">{{ option.nutrition.energyKcal }}</text> kcal
                 </text>
+                <view class="macros">
+                  <text v-for="cell in macroCells(option.nutrition)" :key="cell.label" class="macro">
+                    {{ cell.label }} <text class="macro-value">{{ cell.value }}</text>
+                  </text>
+                </view>
               </view>
               <text class="pick-diff" :class="{ up: option.kcalDiff > 0 }">
                 {{ signed(option.kcalDiff) }} kcal
@@ -1028,9 +1051,14 @@ function goPlan(): void {
 
 .item {
   display: flex;
-  align-items: center;
+  flex-direction: column;
   padding: 18rpx 0;
   border-top: 1px solid var(--line);
+}
+
+.item-main {
+  display: flex;
+  align-items: center;
 }
 
 .item-info {
@@ -1053,6 +1081,32 @@ function goPlan(): void {
   margin-top: 4rpx;
   font-size: 21rpx;
   color: var(--ink-3);
+}
+
+.kcal {
+  font-weight: 700;
+  color: var(--ink-1);
+}
+
+/* 一份食材的蛋白、碳水、脂肪、纤维. */
+.macros {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8rpx;
+  margin-top: 10rpx;
+}
+
+.macro {
+  padding: 2rpx 10rpx;
+  border-radius: 8rpx;
+  background: var(--bg-subtle);
+  font-size: 20rpx;
+  color: var(--ink-3);
+}
+
+.macro-value {
+  font-weight: 600;
+  color: var(--ink-2);
 }
 
 .stepper {

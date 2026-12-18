@@ -64,7 +64,7 @@ class DietReferenceQueryServiceTest {
             new DietAssemblerImpl(new PlanAssemblerImpl()));
   }
 
-  /** 糙米饭 150g 按热量等值换成同组主食，候选只来自用户能看到的启用中食材. */
+  /** 糙米饭 150g 按热量等值换成主食，同为熟主食的白米饭在前；候选只来自用户能看到的启用中食材. */
   @Test
   void findSwaps_brownRice_returnsEnergyEquivalentStaples() {
     when(foodRepository.findByCodes(List.of("brown_rice"))).thenReturn(foods("brown_rice"));
@@ -75,7 +75,7 @@ class DietReferenceQueryServiceTest {
     assertThat(options)
         .extracting(SwapOptionVo::foodCode, SwapOptionVo::grams, SwapOptionVo::kcalDiff)
         .containsExactly(
-            tuple("oats", 50, 15), tuple("whole_wheat_bread", 70, -2), tuple("white_rice", 150, 0));
+            tuple("white_rice", 150, 0), tuple("oats", 50, 15), tuple("whole_wheat_bread", 70, -2));
   }
 
   /** 克重超出范围时由领域层拒绝. */

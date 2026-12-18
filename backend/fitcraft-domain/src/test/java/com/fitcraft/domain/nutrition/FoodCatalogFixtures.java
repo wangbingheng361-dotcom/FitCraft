@@ -91,7 +91,7 @@ public final class FoodCatalogFixtures {
    * @param spec 编码|名称|大类|换菜分组|每 100g 热量,蛋白,碳水,脂肪,纤维,钠|升糖指数|推荐克重|放纵预警（可空）.
    * @return 食材.
    */
-  private static Food food(long id, String spec) {
+  public static Food food(long id, String spec) {
     String[] fields = spec.split("\\|", -1);
     String[] values = fields[4].split(",");
     NutritionFacts nutrition =
