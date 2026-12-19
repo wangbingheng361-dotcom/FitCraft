@@ -3,18 +3,17 @@ import { computed, reactive, ref } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
 import { createCustomFood, deleteCustomFood, listFoods, reviseCustomFood } from '@/api/food'
 import type { EnergyUnit, FoodVo, GlycemicIndex, SaveCustomFoodCmd, SwapGroup } from '@/api/types'
+import AppIcon from '@/components/AppIcon.vue'
 import { CUSTOM_SWAP_GROUP_OPTIONS, GLYCEMIC_OPTIONS } from '@/constants/labels'
+import { PALETTE } from '@/constants/palette'
 import { showError } from '@/utils/feedback'
 
 /**
  * 新建或修改自定义食材：按包装营养成分表填写每 100g 的数值，只有自己可见。
  * 页面只做必填与数字格式检查，取值范围、千焦换算都以后端领域层为准。
  * 修改会保存为新版本（新编码），已记录的餐单保持原来的数据。
+ * 选项用标签平铺，热量与四项营养做成大号输入，说明文字只保留一行。
  */
-
-interface PickerChange {
-  detail: { value: number | string }
-}
 
 interface FoodForm {
   name: string
@@ -33,8 +32,34 @@ interface FoodForm {
 }
 
 const ENERGY_UNITS: { value: EnergyUnit; label: string }[] = [
-  { value: 'KCAL', label: '千卡' },
-  { value: 'KJ', label: '千焦' },
+  { value: 'KCAL', label: 'kcal' },
+  { value: 'KJ', label: 'kJ' },
+]
+
+interface ShortOption<T> {
+  value: T
+  label: string
+  hint: string
+}
+
+/** 选项文案“名称（举例）”拆成标签名和举例，标签只显示名称. */
+function splitLabel<T>(options: { value: T; label: string }[]): ShortOption<T>[] {
+  return options.map((option) => {
+    const [label, rest] = option.label.split('（')
+    return { value: option.value, label, hint: rest ? rest.replace('）', '') : '' }
+  })
+}
+
+const GROUP_CHIPS = splitLabel(CUSTOM_SWAP_GROUP_OPTIONS)
+const GLYCEMIC_SEGS = splitLabel(GLYCEMIC_OPTIONS)
+
+type MacroField = 'proteinG' | 'carbsG' | 'fatG' | 'fiberG'
+
+const MACRO_FIELDS: { field: MacroField; label: string; color: string; placeholder: string }[] = [
+  { field: 'proteinG', label: '蛋白质', color: PALETTE.protein, placeholder: '0' },
+  { field: 'carbsG', label: '碳水', color: PALETTE.carbs, placeholder: '0' },
+  { field: 'fatG', label: '脂肪', color: PALETTE.fat, placeholder: '0' },
+  { field: 'fiberG', label: '膳食纤维', color: PALETTE.fiber, placeholder: '选填' },
 ]
 
 const editingCode = ref<string | null>(null)
@@ -56,11 +81,9 @@ const form = reactive<FoodForm>({
   portionUnitGrams: '',
 })
 
-const groupIndex = computed(() =>
-  CUSTOM_SWAP_GROUP_OPTIONS.findIndex((option) => option.value === form.swapGroup),
-)
-const glycemicIndex = computed(() =>
-  GLYCEMIC_OPTIONS.findIndex((option) => option.value === form.glycemicIndex),
+const groupHint = computed(() => GROUP_CHIPS.find((chip) => chip.value === form.swapGroup)?.hint ?? '')
+const glycemicHint = computed(
+  () => GLYCEMIC_SEGS.find((seg) => seg.value === form.glycemicIndex)?.hint ?? '',
 )
 
 onLoad(async (query) => {
@@ -99,12 +122,16 @@ function fillForm(food: FoodVo): void {
   form.portionUnitGrams = String(food.portionUnit.grams)
 }
 
-function onGroupChange(e: PickerChange): void {
-  form.swapGroup = CUSTOM_SWAP_GROUP_OPTIONS[Number(e.detail.value)].value
+function selectGroup(group: SwapGroup): void {
+  form.swapGroup = group
 }
 
-function onGlycemicChange(e: PickerChange): void {
-  form.glycemicIndex = GLYCEMIC_OPTIONS[Number(e.detail.value)].value
+function selectGlycemic(level: GlycemicIndex): void {
+  form.glycemicIndex = level
+}
+
+function selectEnergyUnit(unit: EnergyUnit): void {
+  form.energyUnit = unit
 }
 
 /** 只做必填与数字格式检查；取值范围以后端领域校验为准，避免两端规则漂移. */
@@ -203,184 +230,281 @@ function confirmDelete(): void {
 
 <template>
   <view class="page">
-    <view class="alert alert-amber notice">
-      按包装上的营养成分表填写每 100g（饮品按 100ml）的数值；包装只标“每份”时，先换算成每 100g。自定义食材只有你自己能看到。
-    </view>
-
-    <view class="sec-bar">基本信息</view>
-    <view class="card form">
-      <view class="row">
-        <text class="row-label">名称</text>
-        <input v-model="form.name" class="row-input" maxlength="16" placeholder="如 某品牌燕麦能量棒" />
-      </view>
-      <picker
-        :range="CUSTOM_SWAP_GROUP_OPTIONS"
-        range-key="label"
-        :value="groupIndex"
-        @change="onGroupChange"
-      >
-        <view class="row">
-          <text class="row-label">分组</text>
-          <text class="row-value">{{ CUSTOM_SWAP_GROUP_OPTIONS[groupIndex].label }}</text>
+    <!-- 名称与分组 -->
+    <view class="card">
+      <input placeholder-class="input-ph" v-model="form.name" class="name-input" maxlength="16" placeholder="食材名称，如 燕麦能量棒" />
+      <text class="field-label">分组</text>
+      <view class="chips">
+        <view
+          v-for="chip in GROUP_CHIPS"
+          :key="chip.value"
+          class="chip"
+          :class="{ on: form.swapGroup === chip.value }"
+          @tap="selectGroup(chip.value)"
+        >
+          {{ chip.label }}
         </view>
-      </picker>
-      <view class="row">
-        <text class="row-label">推荐单份 (g)</text>
-        <input v-model="form.defaultGrams" class="row-input" type="number" placeholder="如 40" />
       </view>
-      <view class="row">
-        <text class="row-label">份量单位</text>
-        <input
-          v-model="form.portionUnit"
-          class="row-input"
-          maxlength="4"
-          placeholder="选填，如 根、包、个"
-        />
-      </view>
-      <view class="row">
-        <text class="row-label">每{{ form.portionUnit.trim() || '份' }}克重 (g)</text>
-        <input
-          v-model="form.portionUnitGrams"
-          class="row-input"
-          type="digit"
-          placeholder="选填，默认同推荐单份"
-        />
-      </view>
+      <text v-if="groupHint" class="hint">如 {{ groupHint }}</text>
     </view>
 
-    <view class="sec-bar">每 100g 营养成分</view>
-    <view class="card form">
-      <view class="row">
-        <text class="row-label">热量</text>
-        <input v-model="form.energy" class="row-input" type="digit" placeholder="如 370" />
-        <view class="unit">
-          <text
+    <!-- 每 100g 营养 -->
+    <view class="section-head">
+      <text class="section-title">每 100g 营养</text>
+      <text class="section-link">照包装营养成分表填</text>
+    </view>
+    <view class="card energy">
+      <text class="energy-k">热量</text>
+      <view class="energy-row">
+        <input placeholder-class="input-ph" v-model="form.energy" class="energy-input num" type="digit" placeholder="0" />
+        <view class="seg seg-mini">
+          <view
             v-for="unit in ENERGY_UNITS"
             :key="unit.value"
-            class="unit-item"
+            class="seg-item"
             :class="{ on: form.energyUnit === unit.value }"
-            @tap="form.energyUnit = unit.value"
+            @tap="selectEnergyUnit(unit.value)"
           >
             {{ unit.label }}
-          </text>
+          </view>
         </view>
       </view>
-      <view class="row">
-        <text class="row-label">蛋白质 (g)</text>
-        <input v-model="form.proteinG" class="row-input" type="digit" placeholder="如 10" />
-      </view>
-      <view class="row">
-        <text class="row-label">碳水 (g)</text>
-        <input v-model="form.carbsG" class="row-input" type="digit" placeholder="如 60" />
-      </view>
-      <view class="row">
-        <text class="row-label">脂肪 (g)</text>
-        <input v-model="form.fatG" class="row-input" type="digit" placeholder="如 12.5" />
-      </view>
-      <view class="row">
-        <text class="row-label">膳食纤维 (g)</text>
-        <input v-model="form.fiberG" class="row-input" type="digit" placeholder="选填" />
-      </view>
-      <view class="row">
-        <text class="row-label">钠 (mg)</text>
-        <input v-model="form.sodiumMg" class="row-input" type="number" placeholder="如 120" />
-      </view>
-      <picker :range="GLYCEMIC_OPTIONS" range-key="label" :value="glycemicIndex" @change="onGlycemicChange">
-        <view class="row">
-          <text class="row-label">升糖速度</text>
-          <text class="row-value">{{ GLYCEMIC_OPTIONS[glycemicIndex].label }}</text>
-        </view>
-      </picker>
     </view>
-    <text class="hint">包装标的是千焦（kJ）时切换到“千焦”，系统会换算成千卡。</text>
+
+    <view class="macros">
+      <view v-for="macro in MACRO_FIELDS" :key="macro.field" class="macro">
+        <view class="macro-head">
+          <view class="macro-dot" :style="{ background: macro.color }" />
+          <text class="macro-k">{{ macro.label }}</text>
+        </view>
+        <view class="macro-row">
+          <input placeholder-class="input-ph" v-model="form[macro.field]" class="macro-input num" type="digit" :placeholder="macro.placeholder" />
+          <text class="macro-u">g</text>
+        </view>
+      </view>
+    </view>
+
+    <view class="card form">
+      <view class="list-row">
+        <text class="list-label">钠</text>
+        <input placeholder-class="input-ph" v-model="form.sodiumMg" class="list-input" type="number" placeholder="0" />
+        <text class="list-unit">mg</text>
+      </view>
+      <view class="gi">
+        <view class="gi-head">
+          <text class="list-label">升糖速度</text>
+          <view class="seg seg-gi">
+            <view
+              v-for="seg in GLYCEMIC_SEGS"
+              :key="seg.value"
+              class="seg-item"
+              :class="{ on: form.glycemicIndex === seg.value }"
+              @tap="selectGlycemic(seg.value)"
+            >
+              {{ seg.label }}
+            </view>
+          </view>
+        </view>
+        <text class="hint gi-hint">{{ glycemicHint }}</text>
+      </view>
+    </view>
+
+    <!-- 份量 -->
+    <view class="section-head">
+      <text class="section-title">份量</text>
+      <text class="section-link">选填单位，记录时可按个数算</text>
+    </view>
+    <view class="card form">
+      <view class="list-row">
+        <text class="list-label">推荐单份</text>
+        <input placeholder-class="input-ph" v-model="form.defaultGrams" class="list-input" type="number" placeholder="100" />
+        <text class="list-unit">g</text>
+      </view>
+      <view class="list-row">
+        <text class="list-label">份量单位</text>
+        <input placeholder-class="input-ph" v-model="form.portionUnit" class="list-input" maxlength="4" placeholder="如 根、包" />
+        <text class="list-unit" />
+      </view>
+      <view class="list-row">
+        <text class="list-label">每{{ form.portionUnit.trim() || '份' }}重</text>
+        <input placeholder-class="input-ph" v-model="form.portionUnitGrams" class="list-input" type="digit" placeholder="同推荐单份" />
+        <text class="list-unit">g</text>
+      </view>
+    </view>
 
     <button class="btn btn-primary btn-block submit" :disabled="saving" @tap="submit">
       {{ editingCode ? '保存修改' : '添加到我的食材' }}
     </button>
-    <text v-if="editingCode" class="hint">修改后，之前记录过这份食材的餐单保持原来的数据。</text>
-    <button v-if="editingCode" class="btn btn-soft btn-block danger" :disabled="saving" @tap="confirmDelete">
-      删除这份食材
-    </button>
+    <view class="foot">
+      <AppIcon name="shield" :size="26" :color="PALETTE.ink3" />
+      <text class="foot-text">{{ editingCode ? '修改不影响已记录的餐单' : '只有你自己能看到' }}</text>
+    </view>
+    <text v-if="editingCode" class="delete" @tap="confirmDelete">删除这份食材</text>
   </view>
 </template>
 
 <style scoped>
-.notice {
-  font-size: 23rpx;
-  line-height: 1.6;
-}
-
-.form {
-  padding-top: 6rpx;
-  padding-bottom: 6rpx;
-}
-
-.row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  min-height: 92rpx;
-  border-top: 1px solid var(--line);
-}
-
-.form > .row:first-child,
-.form > picker:first-child .row {
-  border-top: none;
-}
-
-.row-label {
-  flex-shrink: 0;
-  font-size: 27rpx;
-  color: var(--ink-2);
-}
-
-.row-value {
-  font-size: 27rpx;
-  font-weight: 600;
-}
-
-.row-input {
-  flex: 1;
-  margin-left: 24rpx;
-  text-align: right;
-  font-size: 27rpx;
-  font-weight: 600;
-}
-
-.unit {
-  display: flex;
-  margin-left: 16rpx;
-  padding: 4rpx;
-  border-radius: var(--r-md);
-  background: var(--bg-subtle);
-}
-
-.unit-item {
-  padding: 6rpx 14rpx;
-  border-radius: var(--r-sm);
-  font-size: 22rpx;
-  color: var(--ink-3);
-}
-
-.unit-item.on {
-  background: var(--bg-card);
-  color: var(--brand-dark);
+.name-input {
+  height: 88rpx;
+  margin-bottom: 24rpx;
+  padding-bottom: 12rpx;
+  border-bottom: 1px solid var(--line);
+  background: transparent;
+  font-size: 36rpx;
   font-weight: 700;
+  color: var(--ink-1);
+}
+
+.field-label {
+  display: block;
+  margin-bottom: 16rpx;
+  font-size: 24rpx;
+  font-weight: 600;
+  color: var(--ink-3);
 }
 
 .hint {
-  display: block;
   margin-top: 16rpx;
+}
+
+/* 热量 */
+.energy-k {
+  font-size: 24rpx;
+  color: var(--ink-3);
+}
+
+.energy-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 4rpx;
+}
+
+.energy-input {
+  flex: 1;
+  height: 96rpx;
+  background: transparent;
+  font-size: 72rpx;
+  color: var(--ink-1);
+}
+
+.seg-mini {
+  width: 200rpx;
+  padding: 4rpx;
+}
+
+.seg-mini .seg-item {
+  height: 56rpx;
+  font-size: 25rpx;
+}
+
+/* 四项营养 */
+.macros {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 20rpx;
+  margin-bottom: 24rpx;
+}
+
+.macro {
+  padding: 24rpx 28rpx;
+  border-radius: var(--r-xl);
+  background: var(--bg-card);
+  box-shadow: var(--shadow-card);
+}
+
+.macro-head {
+  display: flex;
+  align-items: center;
+  gap: 10rpx;
+}
+
+.macro-dot {
+  width: 14rpx;
+  height: 14rpx;
+  border-radius: 50%;
+}
+
+.macro-k {
+  font-size: 24rpx;
+  color: var(--ink-3);
+}
+
+.macro-row {
+  display: flex;
+  align-items: baseline;
+  margin-top: 4rpx;
+}
+
+.macro-input {
+  flex: 1;
+  height: 72rpx;
+  background: transparent;
+  font-size: 44rpx;
+  color: var(--ink-1);
+}
+
+.macro-u {
+  font-size: 24rpx;
+  color: var(--ink-3);
+}
+
+/* 列表表单 */
+.form {
+  padding: 4rpx 32rpx;
+}
+
+.list-unit {
+  width: 48rpx;
+}
+
+.gi {
+  padding: 24rpx 0;
+  border-top: 1px solid var(--line);
+}
+
+.gi-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.seg-gi {
+  width: 300rpx;
+  padding: 4rpx;
+}
+
+.seg-gi .seg-item {
+  height: 56rpx;
+  font-size: 25rpx;
+}
+
+.gi-hint {
+  text-align: right;
+}
+
+.submit {
+  margin-top: 40rpx;
+}
+
+.foot {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8rpx;
+  margin-top: 20rpx;
+}
+
+.foot-text {
   font-size: 22rpx;
   color: var(--ink-3);
 }
 
-.submit {
-  margin-top: 32rpx;
-}
-
-.danger {
-  margin-top: 24rpx;
+.delete {
+  display: block;
+  margin-top: 40rpx;
+  text-align: center;
+  font-size: 26rpx;
   color: var(--red);
 }
 </style>

@@ -5,18 +5,21 @@ import { BodyErrorCode, getBodyReport } from '@/api/body'
 import { ApiError } from '@/api/http'
 import { PlanErrorCode } from '@/api/plan'
 import type { BodyReportVo, ReportScoreVo } from '@/api/types'
+import AppIcon from '@/components/AppIcon.vue'
+import ProgressRing from '@/components/ProgressRing.vue'
+import { PALETTE } from '@/constants/palette'
 import { TAB_ROUTES } from '@/constants/routes'
 import { showError } from '@/utils/feedback'
 
 /** 雷达图画布尺寸（rpx），与样式里的 .radar 一致. */
 const RADAR_WIDTH = 600
-const RADAR_HEIGHT = 440
+const RADAR_HEIGHT = 480
 
-/** 画布不能使用 CSS 变量，颜色取自 App.vue 的设计令牌. */
-const COLOR_BRAND = '#0d9488'
-const COLOR_BRAND_FILL = 'rgba(13, 148, 136, 0.18)'
-const COLOR_GRID = '#dce0e6'
-const COLOR_LABEL = '#4b5563'
+/** 画布不能使用 CSS 变量，颜色取自 PALETTE（与 App.vue 的设计令牌一致）. */
+const COLOR_BRAND = PALETTE.brand
+const COLOR_BRAND_FILL = PALETTE.brandFill
+const COLOR_GRID = PALETTE.line
+const COLOR_LABEL = PALETTE.ink2
 
 type Blocker = 'noProfile' | 'noPlan' | null
 
@@ -43,6 +46,17 @@ const weightChangeText = computed(() => {
 const bodyFatChangeText = computed(() => {
   const change = report.value?.bodyFatChangePct
   return change === null || change === undefined ? '—' : `${signed(change)}%`
+})
+
+/** 数字和单位分开展示：变化量与单位. */
+const weightChangeNum = computed(() => {
+  const change = report.value?.weightChangeKg
+  return change === null || change === undefined ? '—' : signed(change)
+})
+
+const bodyFatChangeNum = computed(() => {
+  const change = report.value?.bodyFatChangePct
+  return change === null || change === undefined ? '—' : signed(change)
 })
 
 const workoutText = computed(() => {
@@ -103,12 +117,25 @@ function drawRadar(scores: ReportScoreVo[]): void {
   ctx.setLineWidth(2)
   ctx.stroke()
 
-  ctx.setFontSize(12)
-  ctx.setTextAlign('center')
-  ctx.setFillStyle(COLOR_LABEL)
+  ctx.setFillStyle(COLOR_BRAND)
   scores.forEach((s, i) => {
-    const p = at(i, 1.18)
-    ctx.fillText(`${s.label} ${s.score}`, p.x, p.y + 4)
+    const p = at(i, s.score / 100)
+    ctx.beginPath()
+    ctx.arc(p.x, p.y, 3, 0, 2 * Math.PI)
+    ctx.fill()
+  })
+
+  ctx.setTextAlign('center')
+  scores.forEach((s, i) => {
+    // 上半圈的标签整体放在顶点上方，下半圈放在下方，避免压住网格
+    const p = at(i, 1.16)
+    const labelY = p.y < cy - 1 ? p.y - 16 : p.y + 4
+    ctx.setFontSize(12)
+    ctx.setFillStyle(COLOR_LABEL)
+    ctx.fillText(s.label, p.x, labelY)
+    ctx.setFontSize(14)
+    ctx.setFillStyle(PALETTE.ink1)
+    ctx.fillText(String(s.score), p.x, labelY + 16)
   })
   ctx.draw()
 }
@@ -128,6 +155,14 @@ function copySummary(): void {
   if (report.value) {
     uni.setClipboardData({ data: summaryText(report.value) })
   }
+}
+
+function waterText(r: BodyReportVo): string {
+  return r.avgWaterMl === null ? '—' : String(r.avgWaterMl)
+}
+
+function sleepText(r: BodyReportVo): string {
+  return r.avgSleepHours === null ? '—' : String(r.avgSleepHours)
 }
 
 function goPlan(): void {
@@ -162,254 +197,295 @@ onShow(async () => {
 
 <template>
   <view class="page">
-    <view v-if="blocker === 'noPlan'" class="card">
-      <text class="card-title">还没有执行中的方案</text>
-      <text class="card-desc">身体报告按方案的训练排期与饮食目标评分，先选一个方案开始执行。</text>
-      <button class="btn btn-primary btn-block gap-top" @tap="goPlan">去选方案</button>
+    <view v-if="blocker === 'noPlan'" class="card empty-state">
+      <view class="empty-icon">
+        <AppIcon name="target" :size="60" :color="PALETTE.brand" />
+      </view>
+      <text class="empty-title">还没有执行中的方案</text>
+      <text class="empty-desc">报告按方案的训练排期和饮食目标评分</text>
+      <button class="btn btn-primary" @tap="goPlan">去选方案</button>
     </view>
 
-    <view v-else-if="blocker === 'noProfile'" class="card">
-      <text class="card-title">先完善身体档案</text>
-      <text class="card-desc">建档后才能计算代谢指标与身体报告。</text>
-      <button class="btn btn-primary btn-block gap-top" @tap="goBody">去建档</button>
+    <view v-else-if="blocker === 'noProfile'" class="card empty-state">
+      <view class="empty-icon">
+        <AppIcon name="user" :size="60" :color="PALETTE.brand" />
+      </view>
+      <text class="empty-title">先建个身体档案</text>
+      <button class="btn btn-primary" @tap="goBody">去建档</button>
     </view>
 
     <template v-else-if="report">
-      <view class="card hero">
-        <view class="hero-main">
-          <text class="hero-k">阶段身体报告 · {{ shortDate(report.statsFrom) }} ~ {{ shortDate(report.statsTo) }}</text>
-          <text class="hero-title">{{ report.planName }}</text>
-          <text class="hero-sub">连续打卡 {{ report.streakDays }} 天 · 本周训练 {{ workoutText }}</text>
-        </view>
-        <view class="hero-score">
-          <text class="hero-num">{{ report.overallScore }}</text>
+      <!-- 综合评分 -->
+      <view class="hero">
+        <ProgressRing
+          :percent="report.overallScore"
+          :size="200"
+          :thickness="16"
+          color="#ffffff"
+          track="rgba(255, 255, 255, 0.2)"
+          inner="var(--brand-dark)"
+        >
+          <text class="hero-num num">{{ report.overallScore }}</text>
           <text class="hero-k">综合评分</text>
-        </view>
-      </view>
-
-      <view class="card">
-        <text class="card-title">阶段核心数据</text>
-        <view class="tiles">
-          <view class="tile">
-            <text class="tile-k">周期体重变化</text>
-            <text class="tile-v" :class="{ down: (report.weightChangeKg ?? 0) < 0 }">{{ weightChangeText }}</text>
-            <text class="tile-s">当前 {{ report.currentWeightKg }} kg · 自 {{ shortDate(report.planStartDate) }}</text>
-          </view>
-          <view class="tile">
-            <text class="tile-k">体脂率变化</text>
-            <text class="tile-v">{{ bodyFatChangeText }}</text>
-            <text class="tile-s">{{ report.musclePreservationLabel }}</text>
-          </view>
-          <view class="tile">
-            <text class="tile-k">BMR / TDEE</text>
-            <text class="tile-v">{{ report.metrics.bmrKcal }} / {{ report.metrics.tdeeKcal }}</text>
-            <text class="tile-s">BMI {{ report.metrics.bmi }}（{{ report.metrics.bmiLevelLabel }}）</text>
-          </view>
-          <view class="tile">
-            <text class="tile-k">睡眠 / 饮水</text>
-            <text class="tile-v">
-              {{ report.avgSleepHours === null ? '—' : `${report.avgSleepHours}h` }} /
-              {{ report.avgWaterMl === null ? '—' : report.avgWaterMl }}
-            </text>
-            <text class="tile-s">饮水目标 {{ report.metrics.targetWaterMl }} ml</text>
+        </ProgressRing>
+        <view class="hero-main">
+          <text class="hero-range">{{ shortDate(report.statsFrom) }} ~ {{ shortDate(report.statsTo) }}</text>
+          <text class="hero-title">{{ report.planName }}</text>
+          <view class="hero-chips">
+            <text class="hero-chip">连续打卡 {{ report.streakDays }} 天</text>
+            <text class="hero-chip">本周训练 {{ workoutText }}</text>
           </view>
         </view>
       </view>
 
+      <!-- 核心数据 -->
+      <view class="tiles">
+        <view class="tile">
+          <text class="tile-k">体重变化</text>
+          <view class="tile-row">
+            <text class="tile-v num" :class="{ down: (report.weightChangeKg ?? 0) < 0 }">{{ weightChangeNum }}</text>
+            <text class="tile-u">kg</text>
+          </view>
+          <text class="tile-s">当前 {{ report.currentWeightKg }} kg</text>
+        </view>
+        <view class="tile">
+          <text class="tile-k">体脂率变化</text>
+          <view class="tile-row">
+            <text class="tile-v num" :class="{ none: report.bodyFatChangePct === null }">{{ bodyFatChangeNum }}</text>
+            <text class="tile-u">%</text>
+          </view>
+          <text class="tile-s">{{ report.musclePreservationLabel }}</text>
+        </view>
+        <view class="tile">
+          <text class="tile-k">平均睡眠</text>
+          <view class="tile-row">
+            <text class="tile-v num" :class="{ none: report.avgSleepHours === null }">{{ sleepText(report) }}</text>
+            <text class="tile-u">小时</text>
+          </view>
+          <text class="tile-s">按记录过的日子平均</text>
+        </view>
+        <view class="tile">
+          <text class="tile-k">平均饮水</text>
+          <view class="tile-row">
+            <text class="tile-v num" :class="{ none: report.avgWaterMl === null }">{{ waterText(report) }}</text>
+            <text class="tile-u">ml</text>
+          </view>
+          <text class="tile-s">目标 {{ report.metrics.targetWaterMl }} ml</text>
+        </view>
+      </view>
+
+      <!-- 五维评估 -->
       <view class="card">
         <text class="card-title">五维评估</text>
         <canvas canvas-id="report-radar" id="report-radar" class="radar" />
-        <view class="score-list">
-          <view v-for="score in report.scores" :key="score.dimension" class="score-row">
-            <text class="score-label">{{ score.label }}</text>
-            <view class="score-bar">
-              <view class="score-fill" :style="{ width: `${score.score}%` }" />
-            </view>
-            <text class="score-num">{{ score.score }}</text>
-          </view>
-        </view>
-        <text class="hint">统计 {{ report.statsFrom }} 到今天；睡眠与饮水取记录过的日子的平均值。</text>
       </view>
 
-      <view class="card">
-        <text class="card-title">下阶段调整建议</text>
-        <view v-if="report.plateau" class="alert alert-amber gap-top">
-          检测到短期平台期：建议本周安排 1 天平热量高碳回碳日
-        </view>
+      <!-- 调整建议 -->
+      <view class="section-head">
+        <text class="section-title">下阶段怎么调</text>
+      </view>
+      <view v-if="report.plateau" class="note note-amber plateau">
+        <AppIcon name="trend" :size="30" :color="PALETTE.amber" />
+        <text>进入短期平台期：本周安排 1 天平热量高碳回碳日</text>
+      </view>
+      <view class="card advice-card">
         <view v-for="(text, index) in report.prescriptions" :key="index" class="advice">
-          <text class="advice-no">0{{ index + 1 }}</text>
+          <text class="advice-no num">{{ index + 1 }}</text>
           <text class="advice-text">{{ text }}</text>
         </view>
       </view>
 
-      <button class="btn btn-soft btn-block" @tap="copySummary">复制报告摘要</button>
+      <button class="btn btn-block copy" @tap="copySummary">
+        <AppIcon name="copy" :size="30" :color="PALETTE.ink2" />
+        <text class="copy-text">复制报告摘要</text>
+      </button>
     </template>
 
-    <view v-else-if="loading" class="empty">生成报告中…</view>
+    <view v-else-if="loading">
+      <view class="skeleton sk-hero" />
+      <view class="skeleton sk-tiles" />
+    </view>
   </view>
 </template>
 
 <style scoped>
-.gap-top {
-  margin-top: 24rpx;
-}
-
+/* 综合评分 */
 .hero {
   display: flex;
-  justify-content: space-between;
-  align-items: flex-end;
-  background: var(--ink-1);
-  border: none;
+  align-items: center;
+  gap: 32rpx;
+  padding: 36rpx 32rpx;
+  border-radius: var(--r-2xl);
+  background: var(--brand-dark);
+  box-shadow: var(--shadow-float);
   color: #ffffff;
 }
 
-.hero-main {
-  display: flex;
-  flex-direction: column;
-  flex: 1;
+.hero-num {
+  font-size: 64rpx;
+  line-height: 1.05;
+  color: #ffffff;
 }
 
 .hero-k {
-  font-size: 21rpx;
+  font-size: 20rpx;
+  opacity: 0.75;
+}
+
+.hero-main {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.hero-range {
+  font-size: 22rpx;
   opacity: 0.7;
 }
 
 .hero-title {
   margin-top: 6rpx;
-  font-size: 32rpx;
+  font-size: 34rpx;
   font-weight: 800;
 }
 
-.hero-sub {
-  margin-top: 8rpx;
-  font-size: 22rpx;
-  opacity: 0.85;
-}
-
-.hero-score {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  margin-left: 20rpx;
-}
-
-.hero-num {
-  font-size: 68rpx;
-  font-weight: 800;
-  line-height: 1;
-  color: #5eead4;
-}
-
-.tiles {
+.hero-chips {
   display: flex;
   flex-wrap: wrap;
-  justify-content: space-between;
-  margin-top: 16rpx;
+  gap: 10rpx;
+  margin-top: 20rpx;
+}
+
+.hero-chip {
+  padding: 6rpx 14rpx;
+  border-radius: 999rpx;
+  background: rgba(255, 255, 255, 0.15);
+  font-size: 21rpx;
+}
+
+/* 核心数据 */
+.tiles {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 20rpx;
+  margin: 24rpx 0;
 }
 
 .tile {
   display: flex;
   flex-direction: column;
-  width: 48.5%;
-  margin-bottom: 16rpx;
-  padding: 20rpx;
-  border-radius: var(--r-md);
-  background: var(--bg-subtle);
-  box-sizing: border-box;
+  padding: 26rpx 28rpx;
+  border-radius: var(--r-xl);
+  background: var(--bg-card);
+  box-shadow: var(--shadow-card);
 }
 
 .tile-k {
-  font-size: 21rpx;
+  font-size: 23rpx;
   color: var(--ink-3);
 }
 
-.tile-v {
+.tile-row {
+  display: flex;
+  align-items: baseline;
   margin-top: 6rpx;
-  font-size: 30rpx;
-  font-weight: 700;
+}
+
+.tile-v {
+  font-size: 48rpx;
+  color: var(--ink-1);
 }
 
 .tile-v.down {
-  color: var(--brand-dark);
+  color: var(--brand);
+}
+
+.tile-v.none {
+  color: var(--ink-4);
+}
+
+.tile-u {
+  margin-left: 6rpx;
+  font-size: 22rpx;
+  color: var(--ink-3);
 }
 
 .tile-s {
   margin-top: 4rpx;
-  font-size: 20rpx;
-  color: var(--ink-2);
-}
-
-.radar {
-  width: 600rpx;
-  height: 440rpx;
-  margin: 8rpx auto 0;
-}
-
-.score-list {
-  margin-top: 8rpx;
-}
-
-.score-row {
-  display: flex;
-  align-items: center;
-  padding: 8rpx 0;
-}
-
-.score-label {
-  width: 140rpx;
-  font-size: 23rpx;
-  color: var(--ink-2);
-}
-
-.score-bar {
-  flex: 1;
-  height: 14rpx;
-  border-radius: 7rpx;
-  background: var(--bg-subtle);
   overflow: hidden;
-}
-
-.score-fill {
-  height: 100%;
-  border-radius: 7rpx;
-  background: var(--brand);
-}
-
-.score-num {
-  width: 64rpx;
-  text-align: right;
-  font-size: 24rpx;
-  font-weight: 700;
-}
-
-.hint {
-  display: block;
-  margin-top: 12rpx;
+  white-space: nowrap;
+  text-overflow: ellipsis;
   font-size: 21rpx;
   color: var(--ink-3);
 }
 
-.advice {
-  display: flex;
-  padding: 16rpx 0;
-  border-top: 1px solid var(--line);
-  font-size: 24rpx;
-  line-height: 1.6;
+/* 雷达 */
+.radar {
+  width: 600rpx;
+  height: 480rpx;
+  margin: 8rpx auto 0;
 }
 
-.advice:first-of-type {
-  margin-top: 12rpx;
-  border-top: none;
+/* 建议 */
+.plateau {
+  margin-bottom: 20rpx;
+}
+
+.advice-card {
+  padding: 8rpx 32rpx;
+}
+
+.advice {
+  display: flex;
+  align-items: flex-start;
+  gap: 20rpx;
+  padding: 24rpx 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.advice:last-child {
+  border-bottom: none;
 }
 
 .advice-no {
-  margin-right: 12rpx;
-  font-weight: 800;
-  color: var(--ink-1);
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 44rpx;
+  height: 44rpx;
+  border-radius: 50%;
+  background: var(--brand-soft);
+  font-size: 24rpx;
+  color: var(--brand-dark);
 }
 
 .advice-text {
   flex: 1;
+  font-size: 26rpx;
+  line-height: 1.7;
   color: var(--ink-2);
+}
+
+.copy {
+  margin-top: 32rpx;
+  background: var(--bg-card);
+  box-shadow: var(--shadow-card);
+  color: var(--ink-2);
+}
+
+.copy-text {
+  margin-left: 10rpx;
+}
+
+.sk-hero {
+  height: 272rpx;
+  border-radius: var(--r-2xl);
+}
+
+.sk-tiles {
+  height: 360rpx;
+  margin-top: 24rpx;
 }
 </style>

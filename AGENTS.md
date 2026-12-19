@@ -243,13 +243,14 @@ mvn verify           # 编译 + Spotless 检查 + Checkstyle + 单元测试 + �
 
 ## 14. 前端约定（`frontend/`）
 
-- 结构：`src/api`（`http.ts` 请求封装、`types.ts` 接口类型、按上下文分文件的接口函数）、`src/stores`（Pinia）、`src/components`（跨页面复用的通用组件，如 `ScaleRuler` 刻度尺；只做交互，不做业务换算）、`src/pages/<tab>/index.vue`（Tab 页）、`src/subpackages/<上下文>/<页面>/index.vue`（分包页面）、`src/constants`（枚举文案、`routes.ts` 页面路由）、`src/utils`、`src/static`。
+- 结构：`src/api`（`http.ts` 请求封装、`types.ts` 接口类型、按上下文分文件的接口函数）、`src/stores`（Pinia）、`src/components`（跨页面复用的通用组件：`ScaleRuler` 刻度尺、`BottomSheet` 底部弹层、`ProgressRing` 环形进度、`AppIcon` 图标；只做交互和展示，不做业务换算）、`src/pages/<tab>/index.vue`（Tab 页）、`src/subpackages/<上下文>/<页面>/index.vue`（分包页面）、`src/constants`（枚举文案、`routes.ts` 页面路由、`icons.ts` 图标路径、`palette.ts` 色值）、`src/utils`、`src/static`。
 - 分包：Tab 页必须在主包 `pages/`，其余页面按限界上下文放进 `subpackages/<上下文>/`（与后端上下文同名，如 `training`、`nutrition`、`report`），在 `pages.json` 的 `subPackages` 声明，并用 `preloadRule` 在入口 Tab 页预下载；`manifest.json` 开启 `mp-weixin.optimization.subPackages`，只被分包引用的代码随分包打包。页面跳转引用 `constants/routes.ts` 的常量，不手写路径；新增页面时同步 `pages.json` 与 `routes.ts`。
 - 页面不直接调用 `uni.request` 或 `wx.cloud.callContainer`，一律走 `api/http.ts` 的 `request<T>`：它负责选择传输方式、附加 Bearer 令牌、拆开 `Result`、没有令牌时先登录、遇到 401 重新登录并重试一次，失败抛 `ApiError(code, message)`。GET 遇到网络失败重试一次，写请求不重试；登录遇到网络失败用新的 `wx.login` code 重试一次（code 只能用一次）。
 - 传输方式：小程序端配置了 `VITE_CLOUDRUN_ENV` 与 `VITE_CLOUDRUN_SERVICE` 时经 `wx.cloud.callContainer` 访问微信云托管（微信内网链路，无需配置服务器域名，超时上限 15 秒，要求基础库 ≥ 2.23.0），否则用 `uni.request`；H5 始终用相对路径。
 - `types.ts` 与后端 Vo / Cmd 一一对应；后端结果码用具名常量（如 `BodyErrorCode.PROFILE_NOT_FOUND`），不写裸数字。
 - **前端不做业务计算**：代谢指标、份量营养、方案安全校验等都由后端领域层算好下发，前端只负责展示和交互。
-- 样式：设计令牌是 `App.vue` 里 `page` 上的 CSS 变量（取自原型），页面样式只引用变量；尺寸用 `rpx`；页面样式加 `scoped`。
+- 样式：设计令牌是 `App.vue` 里 `page` 上的 CSS 变量，页面样式只引用变量；尺寸用 `rpx`；页面样式加 `scoped`。图标和 canvas 读不到 CSS 变量，色值取 `constants/palette.ts`（与令牌同值，改色时两处同步）；图标用 `AppIcon`（SVG 转 base64 后交给 `<image>`），不引入图标字体或组件库。
+- 交互：每页一个主区块，说明文字能省则省，细节与二级操作收进 `BottomSheet`；空状态给出下一步按钮；页面首次加载失败时显示重试，不留空白。输入框加 `placeholder-class="input-ph"`（小程序只认全局类）。
 - 平台差异用 uni-app 条件编译（`// #ifdef MP-WEIXIN`），不在运行时判断平台。
 - 小程序主包与单个分包各不超过 2 MB：主包只放 Tab 页、共享代码和 Tab 页用到的静态资源；只被分包页面用到的图片放进该分包目录；食材图片上线前迁到 CDN。
 - 环境变量：`VITE_CLOUDRUN_ENV` / `VITE_CLOUDRUN_SERVICE`（云托管环境 ID 与服务名，生产构建使用）、`VITE_API_BASE_URL`（不走云托管时的后端地址，H5 开发经 Vite 代理转发；小程序直连时必须是小程序后台配置的 HTTPS 合法域名）、`VITE_DEV_LOGIN_CODE`（H5 开发登录用，只对后端登录桩有效）。开发期要让小程序连云托管，把前两项写进不提交的 `.env.development.local`。

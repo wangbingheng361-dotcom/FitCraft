@@ -106,11 +106,12 @@ export const WORKOUT_SHORT_LABELS = Object.fromEntries(
   WORKOUT_OPTIONS.map((option) => [option.value, option.shortLabel]),
 ) as Record<WorkoutType, string>
 
-export const READINESS_OPTIONS: Option<Readiness>[] = [
-  { value: 'NORMAL', label: '标准' },
-  { value: 'ENERGETIC', label: '充沛' },
-  { value: 'TIRED', label: '疲惫降档' },
-  { value: 'PERIOD', label: '生理期护养' },
+/** 今日状态：label 用于选择列表，shortLabel 用于打卡格子. */
+export const READINESS_OPTIONS: (Option<Readiness> & { shortLabel: string })[] = [
+  { value: 'NORMAL', label: '标准', shortLabel: '标准' },
+  { value: 'ENERGETIC', label: '充沛', shortLabel: '充沛' },
+  { value: 'TIRED', label: '疲惫降档', shortLabel: '疲惫' },
+  { value: 'PERIOD', label: '生理期护养', shortLabel: '生理期' },
 ]
 
 /** 周一在前，与后端 DayOfWeek 顺序一致. */

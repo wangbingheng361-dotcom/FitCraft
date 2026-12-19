@@ -36,6 +36,9 @@ import type {
   PortionUnitVo,
   SwapOptionVo,
 } from '@/api/types'
+import AppIcon from '@/components/AppIcon.vue'
+import BottomSheet from '@/components/BottomSheet.vue'
+import ProgressRing from '@/components/ProgressRing.vue'
 import ScaleRuler from '@/components/ScaleRuler.vue'
 import {
   DIET_GRADE_TONES,
@@ -44,6 +47,8 @@ import {
   WEEKDAY_LABELS,
 } from '@/constants/labels'
 import { FOOD_IMAGE_CODES } from '@/constants/foods'
+import type { IconName } from '@/constants/icons'
+import { PALETTE } from '@/constants/palette'
 import { ROUTES, TAB_ROUTES } from '@/constants/routes'
 import { showError } from '@/utils/feedback'
 import { macroCells } from '@/utils/nutrition'
@@ -51,9 +56,35 @@ import { macroCells } from '@/utils/nutrition'
 /**
  * 饮食：本周每天的餐单与评分。没有调整过的日子是方案推荐餐单，任何调整都会把当天整体保存。
  * 评分、把关提醒、换菜克重、对冲建议都由后端领域层算好下发，页面只负责展示和交互。
+ * 主界面只留评分、总量和四餐；评分明细、份量、换菜、删除都在底部弹层里完成。
  */
 
-type SheetKind = 'add' | 'swap' | 'inspiration' | 'copy' | 'guide' | 'rescue' | 'portion'
+type SheetKind =
+  | 'add'
+  | 'swap'
+  | 'inspiration'
+  | 'copy'
+  | 'guide'
+  | 'rescue'
+  | 'portion'
+  | 'score'
+
+/** 蛋白、碳水、脂肪、纤维的配色，顺序与 macroCells 一致. */
+const MACRO_COLORS = ['var(--c-protein)', 'var(--c-carbs)', 'var(--c-fat)', 'var(--c-fiber)']
+
+const ALERT_ICONS: Record<DietAlertLevel, IconName> = {
+  RED: 'info',
+  AMBER: 'info',
+  GREEN: 'check',
+  INFO: 'info',
+}
+
+const ALERT_COLORS: Record<DietAlertLevel, string> = {
+  RED: PALETTE.red,
+  AMBER: PALETTE.amber,
+  GREEN: PALETTE.brand,
+  INFO: PALETTE.ink3,
+}
 
 /** 调整份量的方式：按克重（精确到 1g）或按份量单位（半份为步长）. */
 type PortionTab = 'grams' | 'units'
@@ -89,6 +120,8 @@ const RESCUE_STEP = 50
 const week = ref<DietWeekVo | null>(null)
 const day = ref<DietDayVo | null>(null)
 const selectedDate = ref('')
+/** 加载失败（网络或服务冷启动超时）：显示重试，而不是留一片空白. */
+const failed = ref(false)
 const loading = ref(false)
 const saving = ref(false)
 const blocker = ref<'profile' | 'plan' | null>(null)
@@ -127,21 +160,26 @@ const dayTitle = computed(() => {
   return `${shortDate(day.value.date)} ${WEEKDAY_LABELS[day.value.dayOfWeek]}${day.value.today ? ' · 今天' : ''}`
 })
 
-/** 总量对目标：只做展示用的进度条比例. */
-const totalRows = computed(() => {
+/** 营养素总量对目标：按统一配色展示，比例只用于画进度. */
+const macroRows = computed(() => {
   const e = evaluation.value
   const t = targets.value
   if (!e || !t) {
     return []
   }
   return [
-    { label: '热量', value: e.totals.energyKcal, target: t.targetKcal, unit: 'kcal' },
-    { label: '蛋白', value: e.totals.proteinG, target: t.proteinG, unit: 'g' },
-    { label: '碳水', value: e.totals.carbsG, target: t.carbsG, unit: 'g' },
-    { label: '脂肪', value: e.totals.fatG, target: t.fatG, unit: 'g' },
-    { label: '纤维', value: e.totals.fiberG, target: t.fiberG, unit: 'g' },
+    { label: '蛋白', value: e.totals.proteinG, target: t.proteinG, color: MACRO_COLORS[0] },
+    { label: '碳水', value: e.totals.carbsG, target: t.carbsG, color: MACRO_COLORS[1] },
+    { label: '脂肪', value: e.totals.fatG, target: t.fatG, color: MACRO_COLORS[2] },
+    { label: '纤维', value: e.totals.fiberG, target: t.fiberG, color: MACRO_COLORS[3] },
   ]
 })
+
+const gradeTone = computed(() => DIET_GRADE_TONES[evaluation.value?.grade ?? '-'])
+
+/** 主界面只显示后端排在最前的一条提醒，其余在评分详情里. */
+const topAlert = computed(() => evaluation.value?.alerts[0] ?? null)
+const moreAlerts = computed(() => Math.max(0, (evaluation.value?.alerts.length ?? 0) - 1))
 
 const filteredFoods = computed(() => {
   const keyword = foodKeyword.value.trim()
@@ -166,19 +204,19 @@ const sheetTitle = computed(() => {
     case 'add':
       return `添加到${addSlotLabel.value}`
     case 'swap':
-      return `等值换菜 · ${swapTarget.value?.item.foodName ?? ''} ${swapTarget.value?.item.grams ?? ''}g`
+      return `换掉 ${swapTarget.value?.item.foodName ?? ''}`
     case 'inspiration':
-      return '场景餐食灵感'
+      return '灵感换餐'
     case 'copy':
-      return '复制当天餐单到'
+      return '复制这天的餐单到'
     case 'guide':
-      return '外食点单红绿灯'
+      return '外食点单指南'
     case 'rescue':
-      return '大餐 48 小时温和对冲'
+      return '大餐对冲'
+    case 'score':
+      return '评分详情'
     case 'portion':
-      return portion.value?.mode === 'add'
-        ? `${portion.value.foodName} · 添加到${addSlotLabel.value}`
-        : `调整 ${portion.value?.foodName ?? ''}`
+      return portion.value?.foodName ?? ''
     default:
       return ''
   }
@@ -194,6 +232,7 @@ onShow(() => {
 
 async function load(): Promise<void> {
   loading.value = true
+  failed.value = false
   try {
     const loaded = await getDietWeek()
     week.value = loaded
@@ -213,6 +252,7 @@ async function load(): Promise<void> {
       blocker.value = 'plan'
       return
     }
+    failed.value = true
     showError(error)
   } finally {
     loading.value = false
@@ -464,10 +504,38 @@ function unitsText(units: number): string {
   return units === UNIT_STEP ? '半' : String(units)
 }
 
-function removeItem(slot: MealSlot, index: number): void {
-  saveMeals((meals) => {
-    mealOf(meals, slot).items.splice(index, 1)
-  })
+/** 加减按钮：克重每次 1g，份量每次半份. */
+function stepPortion(direction: 1 | -1): void {
+  if (portionTab.value === 'grams') {
+    onGramsChange(portionGrams.value + direction)
+  } else {
+    onUnitsChange(portionUnits.value + direction * UNIT_STEP)
+  }
+}
+
+/** 从份量弹层换掉当前食材. */
+function swapCurrentItem(): void {
+  const target = portion.value
+  const item = target && day.value?.meals.find((meal) => meal.slot === target.slot)?.items[target.index]
+  if (!target || !item) {
+    return
+  }
+  resetPortion()
+  openSwap(target.slot, target.index, item)
+}
+
+/** 从份量弹层删除当前食材. */
+async function removeCurrentItem(): Promise<void> {
+  const target = portion.value
+  if (!target) {
+    return
+  }
+  const removed = await saveMeals((meals) => {
+    mealOf(meals, target.slot).items.splice(target.index, 1)
+  }, `已删除 ${target.foodName}`)
+  if (removed) {
+    closeSheet()
+  }
 }
 
 async function openAdd(slot: MealSlot): Promise<void> {
@@ -639,8 +707,20 @@ function closeSheet(): void {
   sheet.value = null
 }
 
-function togglePortion(): void {
-  portionMode.value = portionMode.value === 'grams' ? 'hand' : 'grams'
+function setPortionMode(mode: 'grams' | 'hand'): void {
+  portionMode.value = mode
+}
+
+function openScore(): void {
+  sheet.value = 'score'
+}
+
+function alertIcon(level: DietAlertLevel): IconName {
+  return ALERT_ICONS[level]
+}
+
+function alertColor(level: DietAlertLevel): string {
+  return ALERT_COLORS[level]
 }
 
 function itemsText(inspiration: MealInspirationVo): string {
@@ -650,6 +730,15 @@ function itemsText(inspiration: MealInspirationVo): string {
 function shortDate(date: string): string {
   const [, month, dayOfMonth] = date.split('-').map(Number)
   return `${month}/${dayOfMonth}`
+}
+
+function dayOfMonth(date: string): number {
+  return Number(date.slice(8))
+}
+
+/** 周历只显示星期的最后一个字（一、二…日）. */
+function weekChar(dayOfWeek: DietDaySummaryVo['dayOfWeek']): string {
+  return WEEKDAY_LABELS[dayOfWeek].slice(1)
 }
 
 function percent(value: number, max: number): string {
@@ -689,638 +778,746 @@ function goPlan(): void {
 
 <template>
   <view class="page">
-    <view v-if="blocker === 'profile'" class="card guide-card">
-      <text class="card-title">先完善身体档案</text>
-      <text class="card-desc">饮食评分需要按你的代谢与目标计算，建档后即可查看每天的餐单。</text>
-      <button class="btn btn-primary guide-btn" @tap="goBody">去建档</button>
+    <view v-if="blocker === 'profile'" class="card empty-state">
+      <view class="empty-icon">
+        <AppIcon name="user" :size="60" :color="PALETTE.brand" />
+      </view>
+      <text class="empty-title">先建个身体档案</text>
+      <text class="empty-desc">按你的代谢和目标给每天的饮食打分</text>
+      <button class="btn btn-primary" @tap="goBody">去建档</button>
     </view>
-    <view v-else-if="blocker === 'plan'" class="card guide-card">
-      <text class="card-title">还没有启用减脂方案</text>
-      <text class="card-desc">启用方案后会生成一周推荐餐单，你可以在这里逐餐调整并查看评分。</text>
-      <button class="btn btn-primary guide-btn" @tap="goPlan">去选方案</button>
+    <view v-else-if="blocker === 'plan'" class="card empty-state">
+      <view class="empty-icon">
+        <AppIcon name="calendar" :size="60" :color="PALETTE.brand" />
+      </view>
+      <text class="empty-title">先选一个方案</text>
+      <text class="empty-desc">启用后自动生成一周餐单，再按口味调整</text>
+      <button class="btn btn-primary" @tap="goPlan">去选方案</button>
     </view>
-    <view v-else-if="loading && !week" class="empty">加载中…</view>
+<view v-else-if="failed" class="card empty-state">
+          <view class="empty-icon">
+            <AppIcon name="refresh" :size="56" :color="PALETTE.ink3" />
+          </view>
+          <text class="empty-title">没加载出来</text>
+          <text class="empty-desc">网络不太好，点一下再试</text>
+          <button class="btn btn-primary" @tap="load">重试</button>
+        </view>
+    <view v-else-if="loading && !week">
+      <view class="skeleton sk-week" />
+      <view class="skeleton sk-card" />
+      <view class="skeleton sk-meal" />
+    </view>
 
     <template v-if="week && day && evaluation && targets">
-      <scroll-view scroll-x class="week-scroll" :show-scrollbar="false">
-        <view class="week-strip">
+      <!-- 周历 -->
+      <view class="week">
+        <view
+          v-for="item in week.days"
+          :key="item.date"
+          class="week-day"
+          :class="{ on: item.date === selectedDate, today: item.today }"
+          @tap="selectDay(item.date)"
+        >
+          <text class="week-name">{{ item.today ? '今' : weekChar(item.dayOfWeek) }}</text>
+          <text class="week-date num">{{ dayOfMonth(item.date) }}</text>
           <view
-            v-for="item in week.days"
-            :key="item.date"
-            class="week-day"
-            :class="{ on: item.date === selectedDate }"
-            @tap="selectDay(item.date)"
-          >
-            <text class="week-name">{{ item.today ? '今天' : WEEKDAY_LABELS[item.dayOfWeek] }}</text>
-            <text class="week-date">{{ shortDate(item.date) }}</text>
-            <text class="week-score">{{ item.score > 0 ? `${item.score}分` : '-' }}</text>
-            <view class="dot" :style="{ background: statusTone(item.status) }" />
-          </view>
+            class="week-dot"
+            :style="{ background: item.score > 0 ? statusTone(item.status) : 'transparent' }"
+          />
         </view>
-      </scroll-view>
+      </view>
 
-      <view class="card">
-        <view class="day-head">
-          <view class="day-head-main">
-            <text class="card-title">{{ dayTitle }}</text>
-            <text class="day-tag">{{ targets.dietTag }}</text>
-          </view>
-          <text class="tag" :class="day.customized ? 'tag-amber' : 'tag-brand'">
-            {{ day.customized ? '已调整' : '方案推荐' }}
-          </text>
-        </view>
-        <view class="score-row">
-          <view class="score-box">
-            <text class="score-num" :style="{ color: DIET_GRADE_TONES[evaluation.grade] }">
+      <!-- 总览：评分环 + 热量 + 四项营养素 -->
+      <view class="card overview">
+        <view class="ov-main">
+          <ProgressRing :percent="evaluation.score" :size="184" :thickness="16" :color="gradeTone">
+            <text class="ov-score num" :style="{ color: gradeTone }">
               {{ evaluation.score > 0 ? evaluation.score : '-' }}
             </text>
-            <text class="score-grade" :style="{ color: DIET_GRADE_TONES[evaluation.grade] }">
-              {{ evaluation.grade }} · {{ evaluation.gradeLabel }}
-            </text>
-          </view>
-          <view class="totals">
-            <view v-for="row in totalRows" :key="row.label" class="total-row">
-              <text class="total-label">{{ row.label }}</text>
-              <view class="bar">
-                <view class="bar-fill" :style="{ width: percent(row.value, row.target) }" />
+            <text class="ov-grade">{{ evaluation.grade === '-' ? '未评分' : evaluation.gradeLabel }}</text>
+          </ProgressRing>
+          <view class="ov-right">
+            <view class="ov-kcal">
+              <text class="ov-kcal-num num">{{ evaluation.totals.energyKcal }}</text>
+              <text class="ov-kcal-target">/ {{ targets.targetKcal }} kcal</text>
+            </view>
+            <view class="bar ov-kcal-bar">
+              <view
+                class="bar-fill"
+                :style="{
+                  width: percent(evaluation.totals.energyKcal, targets.targetKcal),
+                  background: statusTone(evaluation.status),
+                }"
+              />
+            </view>
+            <view class="ov-macros">
+              <view v-for="row in macroRows" :key="row.label" class="ov-macro">
+                <text class="ov-macro-value num">{{ row.value }}</text>
+                <view class="ov-macro-bar">
+                  <view class="ov-macro-fill" :style="{ width: percent(row.value, row.target), background: row.color }" />
+                </view>
+                <text class="ov-macro-label">{{ row.label }}</text>
               </view>
-              <text class="total-value">{{ row.value }}/{{ row.target }}{{ row.unit }}</text>
             </view>
           </view>
         </view>
-        <view class="dims">
-          <view v-for="dim in evaluation.dimensions" :key="dim.dimension" class="dim">
-            <text class="dim-label">{{ dim.label }}</text>
-            <view class="bar">
-              <view class="bar-fill" :style="{ width: percent(dim.score, dim.maxScore) }" />
-            </view>
-            <text class="dim-value">{{ dim.score }}/{{ dim.maxScore }}</text>
+        <view class="ov-foot" @tap="openScore">
+          <text class="tag tag-brand">{{ targets.dietTag }}</text>
+          <text class="tag" :class="{ 'tag-amber': day.customized }">{{ day.customized ? '已调整' : '方案推荐' }}</text>
+          <view class="ov-more">
+            <text>评分详情</text>
+            <AppIcon name="chevron-right" :size="26" :color="PALETTE.ink3" />
           </view>
         </view>
-        <text v-if="targets.adjustmentNote" class="note">{{ targets.adjustmentNote }}</text>
       </view>
 
-      <view
-        v-for="alert in evaluation.alerts"
-        :key="alert.code"
-        class="diet-alert"
-        :class="`level-${alert.level.toLowerCase()}`"
-      >
-        <view class="diet-alert-body">
-          <text class="diet-alert-title">{{ alert.title }}</text>
-          <text class="diet-alert-detail">{{ alert.detail }}</text>
+      <!-- 最重要的一条提醒 -->
+      <view v-if="topAlert" class="alert" :class="`alert-${topAlert.level.toLowerCase()}`">
+        <view class="alert-main" @tap="openScore">
+          <AppIcon :name="alertIcon(topAlert.level)" :size="34" :color="alertColor(topAlert.level)" />
+          <view class="alert-body">
+            <text class="alert-title">{{ topAlert.title }}</text>
+            <text class="alert-detail">{{ topAlert.detail }}</text>
+          </view>
         </view>
         <button
-          v-if="alert.fixLabel"
-          class="btn fix-btn"
+          v-if="topAlert.fixLabel"
+          class="btn btn-sm alert-fix"
           :disabled="saving"
-          @tap="applyAlert(alert)"
+          @tap="applyAlert(topAlert)"
         >
-          {{ alert.fixLabel }}
+          {{ topAlert.fixLabel }}
         </button>
+        <text v-else-if="moreAlerts > 0" class="alert-more" @tap="openScore">+{{ moreAlerts }}</text>
       </view>
 
-      <scroll-view scroll-x class="action-scroll" :show-scrollbar="false">
-        <view class="action-row">
-          <view class="chip" @tap="openInspiration">灵感换餐</view>
-          <view class="chip" @tap="sheet = 'copy'">复制至他日</view>
-          <view v-if="day.customized" class="chip" @tap="confirmReset">恢复方案推荐</view>
-          <view class="chip" @tap="togglePortion">
-            {{ portionMode === 'grams' ? '切手掌估算' : '切精确克重' }}
-          </view>
-          <view class="chip" @tap="openGuide">外食红绿灯</view>
-          <view class="chip" @tap="openRescue()">大餐对冲</view>
+      <!-- 工具 -->
+      <view class="tools">
+        <view class="tool" @tap="openInspiration">
+          <view class="tool-icon"><AppIcon name="sparkle" :size="40" :color="PALETTE.brand" /></view>
+          <text class="tool-label">灵感换餐</text>
         </view>
-      </scroll-view>
+        <view class="tool" @tap="sheet = 'copy'">
+          <view class="tool-icon"><AppIcon name="copy" :size="38" :color="PALETTE.brand" /></view>
+          <text class="tool-label">复制到…</text>
+        </view>
+        <view class="tool" @tap="openGuide">
+          <view class="tool-icon"><AppIcon name="utensils" :size="38" :color="PALETTE.brand" /></view>
+          <text class="tool-label">外食指南</text>
+        </view>
+        <view class="tool" @tap="openRescue()">
+          <view class="tool-icon"><AppIcon name="shield" :size="38" :color="PALETTE.brand" /></view>
+          <text class="tool-label">大餐对冲</text>
+        </view>
+        <view v-if="day.customized" class="tool" @tap="confirmReset">
+          <view class="tool-icon"><AppIcon name="refresh" :size="38" :color="PALETTE.brand" /></view>
+          <text class="tool-label">恢复推荐</text>
+        </view>
+      </view>
 
-      <view v-for="meal in day.meals" :key="meal.slot" class="card meal-card">
-        <view class="meal-head">
-          <text class="card-title">{{ meal.slotLabel }}</text>
-          <text class="meal-kcal">
-            <text class="meal-kcal-num">{{ meal.energyKcal }}</text> kcal · 建议 {{ meal.budgetKcal }}
-          </text>
+      <!-- 四餐 -->
+      <view class="section-head meals-head">
+        <text class="section-title">餐单</text>
+        <view class="seg seg-mini">
+          <view class="seg-item" :class="{ on: portionMode === 'grams' }" @tap="setPortionMode('grams')">克重</view>
+          <view class="seg-item" :class="{ on: portionMode === 'hand' }" @tap="setPortionMode('hand')">份量</view>
         </view>
-        <view v-for="(item, index) in meal.items" :key="`${item.foodCode}-${index}`" class="item">
-          <view class="item-main">
-            <view class="item-info">
-              <view class="item-name">
-                <text>{{ item.foodName }}</text>
-                <text v-if="item.warningLabel" class="tag tag-red">{{ item.warningLabel }}</text>
-                <text v-else-if="item.highGi" class="tag tag-amber">高GI</text>
-              </view>
-              <text class="item-sub">
-                {{ portionMode === 'grams' ? item.handPortion : `${item.grams}g` }} ·
-                <text class="kcal">{{ item.nutrition.energyKcal }}</text> kcal
-              </text>
-            </view>
-            <view class="amount" @tap="openItemPortion(meal.slot, index, item)">
-              <text class="amount-value">
-                {{ portionMode === 'grams' ? `${item.grams}g` : item.handPortion }}
-              </text>
-              <text class="amount-edit">调整</text>
-            </view>
-            <view class="item-op" @tap="openSwap(meal.slot, index, item)">换</view>
-            <view class="item-op item-del" @tap="removeItem(meal.slot, index)">×</view>
-          </view>
-          <view class="macros">
-            <text v-for="cell in macroCells(item.nutrition)" :key="cell.label" class="macro">
-              {{ cell.label }} <text class="macro-value">{{ cell.value }}</text>
+      </view>
+
+      <view v-for="meal in day.meals" :key="meal.slot" class="card meal">
+        <view class="meal-head">
+          <view class="meal-title">
+            <text class="meal-name">{{ meal.slotLabel }}</text>
+            <text class="meal-kcal">
+              <text class="num meal-kcal-num">{{ meal.energyKcal }}</text> / {{ meal.budgetKcal }} kcal
             </text>
           </view>
+          <view class="add-btn" @tap="openAdd(meal.slot)">
+            <AppIcon name="plus" :size="30" :color="PALETTE.brand" :stroke="2.6" />
+          </view>
         </view>
-        <view v-if="meal.items.length === 0" class="meal-empty">这一餐还没有食材</view>
-        <view class="add-row" @tap="openAdd(meal.slot)">+ 添加食材</view>
+        <view
+          v-for="(item, index) in meal.items"
+          :key="`${item.foodCode}-${index}`"
+          class="item"
+          @tap="openItemPortion(meal.slot, index, item)"
+        >
+          <view v-if="!hasImage(item.foodCode)" class="thumb thumb-initial">{{ initialOf(item.foodName) }}</view>
+          <image v-else class="thumb" :src="imageOf(item.foodCode)" mode="aspectFill" lazy-load />
+          <view class="item-info">
+            <view class="item-name-row">
+              <text class="item-name">{{ item.foodName }}</text>
+              <text v-if="item.warningLabel" class="item-flag flag-red">{{ item.warningLabel }}</text>
+              <text v-else-if="item.highGi" class="item-flag flag-amber">高GI</text>
+            </view>
+            <text class="item-amount">
+              {{ portionMode === 'grams' ? `${item.grams}g` : item.handPortion }}
+              <text class="item-amount-sub">{{ portionMode === 'grams' ? item.handPortion : `${item.grams}g` }}</text>
+            </text>
+          </view>
+          <text class="item-kcal">
+            <text class="num">{{ item.nutrition.energyKcal }}</text>
+            <text class="item-kcal-unit"> kcal</text>
+          </text>
+        </view>
+        <view v-if="meal.items.length === 0" class="meal-empty" @tap="openAdd(meal.slot)">
+          <AppIcon name="plus" :size="28" :color="PALETTE.ink3" />
+          <text>添加食材</text>
+        </view>
       </view>
+      <text class="foot-hint">点食材可调份量、换菜或删除</text>
     </template>
 
-    <view v-if="sheet" class="mask" @tap="closeSheet">
-      <view class="sheet" @tap.stop>
-        <view class="sheet-head">
-          <view class="sheet-title">
-            <text v-if="sheet === 'portion' && portion?.mode === 'add'" class="sheet-back" @tap="backToFoods">
-              ‹ 返回
-            </text>
-            <text class="card-title">{{ sheetTitle }}</text>
-          </view>
-          <text class="sheet-close" @tap="closeSheet">关闭</text>
+    <!-- 份量：刻度尺调整，修改时可换菜或删除 -->
+    <BottomSheet
+      v-if="sheet === 'portion' && portion"
+      :title="sheetTitle"
+      :back="portion.mode === 'add'"
+      :scroll="false"
+      @close="closeSheet"
+      @back="backToFoods"
+    >
+      <view class="seg portion-seg">
+        <view class="seg-item" :class="{ on: portionTab === 'grams' }" @tap="switchPortionTab('grams')">按克重</view>
+        <view class="seg-item" :class="{ on: portionTab === 'units' }" @tap="switchPortionTab('units')">
+          按{{ portion.unit.name }}
         </view>
+      </view>
+      <view class="portion-value">
+        <view class="step-btn" @tap="stepPortion(-1)">
+          <AppIcon name="minus" :size="36" :color="PALETTE.ink1" :stroke="2.4" />
+        </view>
+        <view class="portion-amount">
+          <text class="portion-num num">{{ portionTab === 'grams' ? portionGrams : unitsText(portionUnits) }}</text>
+          <text class="portion-unit">{{ portionTab === 'grams' ? 'g' : portion.unit.name }}</text>
+        </view>
+        <view class="step-btn" @tap="stepPortion(1)">
+          <AppIcon name="plus" :size="36" :color="PALETTE.ink1" :stroke="2.4" />
+        </view>
+      </view>
+      <text class="portion-sub">
+        <template v-if="!preview">换算中…</template>
+        <template v-else-if="portionTab === 'grams'">{{ preview.handPortion }}</template>
+        <template v-else>1{{ portion.unit.name }}≈{{ portion.unit.grams }}g · 共 {{ preview.grams }}g</template>
+      </text>
 
-        <view v-if="sheet === 'portion' && portion" class="portion">
-          <view class="portion-tabs">
-            <text
-              class="portion-tab"
-              :class="{ on: portionTab === 'grams' }"
-              @tap="switchPortionTab('grams')"
-            >
-              按克重
-            </text>
-            <text
-              class="portion-tab"
-              :class="{ on: portionTab === 'units' }"
-              @tap="switchPortionTab('units')"
-            >
-              按{{ portion.unit.name }}
-            </text>
+      <ScaleRuler
+        v-if="portionTab === 'grams'"
+        key="grams"
+        :model-value="portionGrams"
+        :min="GRAMS_MIN"
+        :max="GRAMS_MAX"
+        :step="1"
+        :label-every="GRAMS_LABEL_EVERY"
+        @update:model-value="onGramsChange"
+      />
+      <ScaleRuler
+        v-else
+        key="units"
+        :model-value="portionUnits"
+        :min="portion.unit.minUnits"
+        :max="portion.unit.maxUnits"
+        :step="UNIT_STEP"
+        :label-every="UNITS_LABEL_EVERY"
+        :tick-px="UNIT_TICK_PX"
+        @update:model-value="onUnitsChange"
+      />
+
+      <view class="nutri">
+        <view class="nutri-cell nutri-kcal">
+          <text class="nutri-v num">{{ preview ? preview.nutrition.energyKcal : '-' }}</text>
+          <text class="nutri-k">千卡</text>
+        </view>
+        <view
+          v-for="(cell, index) in preview ? macroCells(preview.nutrition) : []"
+          :key="cell.label"
+          class="nutri-cell"
+        >
+          <text class="nutri-v num" :style="{ color: MACRO_COLORS[index] }">{{ cell.value }}</text>
+          <text class="nutri-k">{{ cell.label }}</text>
+        </view>
+      </view>
+
+      <view v-if="portion.mode === 'edit'" class="btn-row portion-actions">
+        <button class="btn btn-ghost" :disabled="saving" @tap="swapCurrentItem">
+          <AppIcon name="swap" :size="32" :color="PALETTE.ink2" />
+          <text class="btn-text">换一个</text>
+        </button>
+        <button class="btn btn-danger" :disabled="saving" @tap="removeCurrentItem">
+          <AppIcon name="trash" :size="32" :color="PALETTE.red" />
+          <text class="btn-text">删除</text>
+        </button>
+      </view>
+      <button class="btn btn-primary btn-block portion-confirm" :disabled="saving" @tap="confirmPortion">
+        {{ portion.mode === 'add' ? `加入${addSlotLabel}` : '保存' }}
+      </button>
+    </BottomSheet>
+
+    <!-- 添加食材 -->
+    <BottomSheet v-else-if="sheet === 'add'" :title="sheetTitle" :scroll="false" @close="closeSheet">
+      <view class="search">
+        <AppIcon name="search" :size="30" :color="PALETTE.ink3" />
+        <input placeholder-class="input-ph" v-model="foodKeyword" class="search-input" placeholder="搜索食材" confirm-type="search" />
+        <view class="search-new" @tap="openFoodEditor()">
+          <AppIcon name="plus" :size="24" :color="PALETTE.brand" :stroke="2.6" />
+          <text>新建</text>
+        </view>
+      </view>
+      <scroll-view scroll-x class="filter" :show-scrollbar="false">
+        <view class="filter-row">
+          <view class="chip" :class="{ on: !foodCategory && !mineOnly }" @tap="filterFoods(undefined)">全部</view>
+          <view class="chip" :class="{ on: mineOnly }" @tap="filterFoods(undefined, true)">我的</view>
+          <view
+            v-for="option in FOOD_CATEGORY_OPTIONS"
+            :key="option.value"
+            class="chip"
+            :class="{ on: foodCategory === option.value && !mineOnly }"
+            @tap="filterFoods(option.value)"
+          >
+            {{ option.label }}
           </view>
+        </view>
+      </scroll-view>
+      <scroll-view scroll-y class="food-list">
+        <view v-for="food in filteredFoods" :key="food.code" class="pick" @tap="openFoodPortion(food)">
+          <view v-if="!hasImage(food.code)" class="thumb thumb-initial">{{ initialOf(food.name) }}</view>
+          <image v-else class="thumb" :src="imageOf(food.code)" mode="aspectFill" lazy-load />
+          <view class="pick-info">
+            <view class="pick-title">
+              <text class="pick-name">{{ food.name }}</text>
+              <text v-if="food.custom" class="tag tag-brand">我的</text>
+            </view>
+            <text class="pick-sub">{{ food.handPortion }} · {{ food.defaultGrams }}g · {{ food.defaultPortion.energyKcal }} kcal</text>
+          </view>
+          <view v-if="food.custom" class="pick-op" @tap.stop="openFoodEditor(food.code)">
+            <AppIcon name="edit" :size="30" :color="PALETTE.ink3" />
+          </view>
+          <view class="pick-add" @tap.stop="addFood(food)">
+            <AppIcon name="plus" :size="28" color="#ffffff" :stroke="2.8" />
+          </view>
+        </view>
+        <view v-if="filteredFoods.length === 0" class="empty">
+          {{ mineOnly && !foodKeyword ? '还没有自定义食材，点右上角“新建”' : '没有匹配的食材' }}
+        </view>
+      </scroll-view>
+    </BottomSheet>
 
-          <view class="portion-value">
-            <view
-              class="portion-btn"
-              @tap="
-                portionTab === 'grams' ? onGramsChange(portionGrams - 1) : onUnitsChange(portionUnits - UNIT_STEP)
-              "
-            >
-              −
+    <!-- 其它弹层 -->
+    <BottomSheet v-else-if="sheet" :title="sheetTitle" @close="closeSheet">
+      <template v-if="sheet === 'score'">
+        <view class="dims">
+          <view v-for="dim in evaluation?.dimensions ?? []" :key="dim.dimension" class="dim">
+            <text class="dim-label">{{ dim.label }}</text>
+            <view class="bar dim-bar">
+              <view class="bar-fill" :style="{ width: percent(dim.score, dim.maxScore) }" />
             </view>
-            <view class="portion-amount">
-              <text v-if="portionTab === 'grams'" class="portion-num">{{ portionGrams }}</text>
-              <text v-else class="portion-num">{{ unitsText(portionUnits) }}</text>
-              <text class="portion-unit">{{ portionTab === 'grams' ? 'g' : portion.unit.name }}</text>
-            </view>
-            <view
-              class="portion-btn"
-              @tap="
-                portionTab === 'grams' ? onGramsChange(portionGrams + 1) : onUnitsChange(portionUnits + UNIT_STEP)
-              "
-            >
-              +
+            <text class="dim-value"><text class="num">{{ dim.score }}</text>/{{ dim.maxScore }}</text>
+          </view>
+        </view>
+        <view v-if="targets?.adjustmentNote" class="note note-amber sheet-note">
+          <AppIcon name="info" :size="30" :color="PALETTE.amber" />
+          <text>{{ targets.adjustmentNote }}</text>
+        </view>
+        <view
+          v-for="alert in evaluation?.alerts ?? []"
+          :key="alert.code"
+          class="alert alert-sheet"
+          :class="`alert-${alert.level.toLowerCase()}`"
+        >
+          <view class="alert-main">
+            <AppIcon :name="alertIcon(alert.level)" :size="34" :color="alertColor(alert.level)" />
+            <view class="alert-body">
+              <text class="alert-title">{{ alert.title }}</text>
+              <text class="alert-detail alert-detail-full">{{ alert.detail }}</text>
             </view>
           </view>
-          <text class="portion-sub">
-            <template v-if="preview">
-              {{ portionTab === 'grams' ? preview.handPortion : `共 ${preview.grams}g` }}
-            </template>
-            <template v-else>正在换算…</template>
-          </text>
-
-          <ScaleRuler
-            v-if="portionTab === 'grams'"
-            key="grams"
-            :model-value="portionGrams"
-            :min="GRAMS_MIN"
-            :max="GRAMS_MAX"
-            :step="1"
-            :label-every="GRAMS_LABEL_EVERY"
-            @update:model-value="onGramsChange"
-          />
-          <ScaleRuler
-            v-else
-            key="units"
-            :model-value="portionUnits"
-            :min="portion.unit.minUnits"
-            :max="portion.unit.maxUnits"
-            :step="UNIT_STEP"
-            :label-every="UNITS_LABEL_EVERY"
-            :tick-px="UNIT_TICK_PX"
-            @update:model-value="onUnitsChange"
-          />
-
-          <view v-if="preview" class="portion-nutrition">
-            <text class="portion-kcal">
-              <text class="kcal">{{ preview.nutrition.energyKcal }}</text> kcal
-            </text>
-            <view class="macros">
-              <text v-for="cell in macroCells(preview.nutrition)" :key="cell.label" class="macro">
-                {{ cell.label }} <text class="macro-value">{{ cell.value }}</text>
-              </text>
-            </view>
-          </view>
-          <text class="sheet-hint">
-            1{{ portion.unit.name }}约 {{ portion.unit.grams }}g，不方便称重时按{{ portion.unit.name }}估算即可。
-          </text>
-          <button class="btn btn-primary btn-block portion-confirm" :disabled="saving" @tap="confirmPortion">
-            {{ portion.mode === 'add' ? '添加' : '保存' }}
+          <button v-if="alert.fixLabel" class="btn btn-sm alert-fix" :disabled="saving" @tap="applyAlert(alert)">
+            {{ alert.fixLabel }}
           </button>
         </view>
+      </template>
 
-        <scroll-view v-else scroll-y class="sheet-body">
-          <template v-if="sheet === 'add'">
-            <view class="search-row">
-              <input v-model="foodKeyword" class="search" placeholder="搜索食材" confirm-type="search" />
-              <view class="search-new" @tap="openFoodEditor()">+ 新建</view>
-            </view>
-            <scroll-view scroll-x class="filter" :show-scrollbar="false">
-              <view class="filter-row">
-                <view class="chip" :class="{ on: !foodCategory && !mineOnly }" @tap="filterFoods(undefined)">
-                  全部
-                </view>
-                <view class="chip" :class="{ on: mineOnly }" @tap="filterFoods(undefined, true)">
-                  我的
-                </view>
-                <view
-                  v-for="option in FOOD_CATEGORY_OPTIONS"
-                  :key="option.value"
-                  class="chip"
-                  :class="{ on: foodCategory === option.value && !mineOnly }"
-                  @tap="filterFoods(option.value)"
-                >
-                  {{ option.label }}
-                </view>
-              </view>
-            </scroll-view>
-            <view v-for="food in filteredFoods" :key="food.code" class="pick" @tap="openFoodPortion(food)">
-              <view v-if="!hasImage(food.code)" class="pick-thumb pick-initial">{{ initialOf(food.name) }}</view>
-              <image v-else class="pick-thumb" :src="imageOf(food.code)" mode="aspectFill" lazy-load />
-              <view class="pick-info">
-                <view class="pick-title">
-                  <text class="pick-name">{{ food.name }}</text>
-                  <text v-if="food.custom" class="tag tag-brand pick-mine">我的</text>
-                </view>
-                <text class="pick-sub">
-                  每份 {{ food.defaultGrams }}g · {{ food.handPortion }} ·
-                  <text class="kcal">{{ food.defaultPortion.energyKcal }}</text> kcal
-                </text>
-                <view class="macros">
-                  <text v-for="cell in macroCells(food.defaultPortion)" :key="cell.label" class="macro">
-                    {{ cell.label }} <text class="macro-value">{{ cell.value }}</text>
-                  </text>
-                </view>
-              </view>
-              <text v-if="food.custom" class="pick-edit" @tap.stop="openFoodEditor(food.code)">编辑</text>
-              <text class="pick-add" @tap.stop="addFood(food)">+</text>
-            </view>
-            <view v-if="filteredFoods.length === 0" class="empty">
-              {{ mineOnly && !foodKeyword ? '还没有自定义食材，点“+ 新建”按包装营养成分表添加' : '没有匹配的食材' }}
-            </view>
-          </template>
+      <template v-else-if="sheet === 'swap'">
+        <view v-for="option in swapOptions" :key="option.foodCode" class="pick" @tap="chooseSwap(option)">
+          <view v-if="!hasImage(option.foodCode)" class="thumb thumb-initial">{{ initialOf(option.foodName) }}</view>
+          <image v-else class="thumb" :src="imageOf(option.foodCode)" mode="aspectFill" lazy-load />
+          <view class="pick-info">
+            <text class="pick-name">{{ option.foodName }}</text>
+            <text class="pick-sub">{{ option.grams }}g · {{ option.handPortion }} · {{ option.nutrition.energyKcal }} kcal</text>
+          </view>
+          <text class="diff" :class="{ up: option.kcalDiff > 0 }">{{ signed(option.kcalDiff) }}</text>
+        </view>
+        <view v-if="swapOptions.length === 0" class="empty">正在找热量相近的替换…</view>
+      </template>
 
-          <template v-else-if="sheet === 'swap'">
-            <view v-for="option in swapOptions" :key="option.foodCode" class="pick" @tap="chooseSwap(option)">
-              <view v-if="!hasImage(option.foodCode)" class="pick-thumb pick-initial">
-                {{ initialOf(option.foodName) }}
-              </view>
-              <image v-else class="pick-thumb" :src="imageOf(option.foodCode)" mode="aspectFill" lazy-load />
-              <view class="pick-info">
-                <text class="pick-name">{{ option.foodName }} {{ option.grams }}g</text>
-                <text class="pick-sub">
-                  {{ option.handPortion }} · <text class="kcal">{{ option.nutrition.energyKcal }}</text> kcal
-                </text>
-                <view class="macros">
-                  <text v-for="cell in macroCells(option.nutrition)" :key="cell.label" class="macro">
-                    {{ cell.label }} <text class="macro-value">{{ cell.value }}</text>
-                  </text>
-                </view>
-              </view>
-              <text class="pick-diff" :class="{ up: option.kcalDiff > 0 }">
-                {{ signed(option.kcalDiff) }} kcal
-              </text>
-            </view>
-            <view v-if="swapOptions.length === 0" class="empty">正在查找等值替换…</view>
-          </template>
+      <template v-else-if="sheet === 'inspiration'">
+        <view
+          v-for="inspiration in inspirations"
+          :key="inspiration.code"
+          class="insp"
+          @tap="chooseInspiration(inspiration)"
+        >
+          <view class="insp-head">
+            <text class="tag tag-brand">{{ inspiration.slotLabel }}</text>
+            <text class="insp-scene">{{ inspiration.scene }}</text>
+            <text class="insp-kcal"><text class="num">{{ inspiration.energyKcal }}</text> kcal</text>
+          </view>
+          <text class="insp-title">{{ inspiration.title }}</text>
+          <text class="insp-items">{{ itemsText(inspiration) }}</text>
+        </view>
+        <text class="sheet-hint">选中后替换这天对应餐次的全部食材</text>
+      </template>
 
-          <template v-else-if="sheet === 'inspiration'">
-            <view
-              v-for="inspiration in inspirations"
-              :key="inspiration.code"
-              class="insp"
-              @tap="chooseInspiration(inspiration)"
-            >
-              <view class="insp-head">
-                <text class="tag tag-brand">{{ inspiration.slotLabel }} · {{ inspiration.scene }}</text>
-                <text class="insp-kcal">{{ inspiration.energyKcal }} kcal</text>
-              </view>
-              <text class="insp-title">{{ inspiration.title }}</text>
-              <text class="pick-sub">{{ itemsText(inspiration) }}</text>
-            </view>
-            <text class="sheet-hint">点击后替换当天对应餐次的全部食材。</text>
-          </template>
+      <template v-else-if="sheet === 'copy'">
+        <view v-for="target in copyTargets" :key="target.date" class="copy-row" @tap="copyTo(target)">
+          <view class="copy-day" :class="{ today: target.today }">
+            <text class="copy-week">{{ target.today ? '今' : weekChar(target.dayOfWeek) }}</text>
+            <text class="copy-date">{{ shortDate(target.date) }}</text>
+          </view>
+          <view class="pick-info">
+            <text class="pick-name">{{ target.energyKcal }} / {{ target.targetKcal }} kcal</text>
+            <text class="pick-sub">{{ target.customized ? '已调整' : '方案推荐' }}</text>
+          </view>
+          <AppIcon name="chevron-right" :size="30" :color="PALETTE.ink4" />
+        </view>
+        <text class="sheet-hint">目标日原有餐单会被覆盖，可随时恢复方案推荐</text>
+      </template>
 
-          <template v-else-if="sheet === 'copy'">
-            <view v-for="target in copyTargets" :key="target.date" class="pick" @tap="copyTo(target)">
-              <view class="pick-info">
-                <text class="pick-name">
-                  {{ WEEKDAY_LABELS[target.dayOfWeek] }} {{ shortDate(target.date) }}
-                  {{ target.today ? '（今天）' : '' }}
-                </text>
-                <text class="pick-sub">
-                  目标 {{ target.targetKcal }} kcal · 当前 {{ target.energyKcal }} kcal ·
-                  {{ target.customized ? '已调整' : '方案推荐' }}
-                </text>
-              </view>
-              <text class="pick-add">→</text>
-            </view>
-            <text class="sheet-hint">目标日期原有的餐单会被覆盖，可随时“恢复方案推荐”。</text>
-          </template>
+      <template v-else-if="sheet === 'guide'">
+        <view v-for="guide in guides" :key="guide.scene" class="guide">
+          <text class="guide-scene">{{ guide.scene }}</text>
+          <view class="light">
+            <view class="light-dot light-green" />
+            <text class="light-text">{{ guide.recommended }}</text>
+          </view>
+          <view class="light">
+            <view class="light-dot light-amber" />
+            <text class="light-text">{{ guide.moderate }}</text>
+          </view>
+          <view class="light">
+            <view class="light-dot light-red" />
+            <text class="light-text">{{ guide.avoid }}</text>
+          </view>
+        </view>
+      </template>
 
-          <template v-else-if="sheet === 'guide'">
-            <view v-for="guide in guides" :key="guide.scene" class="guide">
-              <text class="guide-scene">{{ guide.scene }}</text>
-              <view class="light light-green">
-                <text class="light-tag">优选</text><text>{{ guide.recommended }}</text>
-              </view>
-              <view class="light light-amber">
-                <text class="light-tag">控量</text><text>{{ guide.moderate }}</text>
-              </view>
-              <view class="light light-red">
-                <text class="light-tag">避坑</text><text>{{ guide.avoid }}</text>
-              </view>
-            </view>
-          </template>
-
-          <template v-else-if="sheet === 'rescue'">
-            <view class="rescue-field">
-              <text>估算本次超出热量</text>
-              <text class="rescue-kcal">+{{ rescue?.excessKcal ?? rescueKcal }} kcal</text>
-            </view>
-            <slider
-              :min="RESCUE_MIN"
-              :max="RESCUE_MAX"
-              :step="RESCUE_STEP"
-              :value="rescueKcal"
-              active-color="#0d9488"
-              @change="onRescueChange"
-            />
-            <template v-if="rescue">
-              <view class="diet-alert level-green">
-                <view class="diet-alert-body">
-                  <text class="diet-alert-title">无需焦虑或次日绝食</text>
-                  <text class="diet-alert-detail">{{ rescue.reassurance }}</text>
-                </view>
-              </view>
-              <view class="steps">
-                <text class="steps-title">48 小时无痛对冲步骤</text>
-                <view v-for="(step, index) in rescue.steps" :key="index" class="step">
-                  <text class="step-no">0{{ index + 1 }}</text>
-                  <text>{{ step }}</text>
-                </view>
-              </view>
-            </template>
-          </template>
-        </scroll-view>
-      </view>
-    </view>
+      <template v-else-if="sheet === 'rescue'">
+        <view class="rescue-head">
+          <text class="rescue-label">这顿大约多吃了</text>
+          <text class="rescue-kcal"><text class="num">+{{ rescue?.excessKcal ?? rescueKcal }}</text> kcal</text>
+        </view>
+        <slider
+          :min="RESCUE_MIN"
+          :max="RESCUE_MAX"
+          :step="RESCUE_STEP"
+          :value="rescueKcal"
+          :active-color="PALETTE.brand"
+          block-size="24"
+          @change="onRescueChange"
+        />
+        <template v-if="rescue">
+          <view class="note note-brand rescue-note">
+            <AppIcon name="heart" :size="32" :color="PALETTE.brand" />
+            <text>{{ rescue.reassurance }}</text>
+          </view>
+          <view v-for="(step, index) in rescue.steps" :key="index" class="step">
+            <text class="step-no num">{{ index + 1 }}</text>
+            <text class="step-text">{{ step }}</text>
+          </view>
+        </template>
+      </template>
+    </BottomSheet>
   </view>
 </template>
 
 <style scoped>
-.guide-card {
-  padding: 40rpx 30rpx;
-}
-
-.guide-btn {
-  margin-top: 24rpx;
-}
-
-.week-scroll,
-.action-scroll,
-.filter {
-  white-space: nowrap;
-  margin-bottom: 20rpx;
-}
-
-.week-strip,
-.action-row,
-.filter-row {
-  display: inline-flex;
-  gap: 12rpx;
+/* 周历 */
+.week {
+  display: flex;
+  justify-content: space-between;
+  margin: 4rpx 0 24rpx;
 }
 
 .week-day {
-  width: 118rpx;
-  padding: 16rpx 0 14rpx;
-  border-radius: var(--r-md);
-  border: 1px solid var(--line);
-  background: var(--bg-card);
   display: flex;
   flex-direction: column;
   align-items: center;
-}
-
-.week-day.on {
-  border-color: var(--brand);
-  background: var(--brand-soft);
+  width: 84rpx;
+  padding: 14rpx 0 12rpx;
+  border-radius: 28rpx;
 }
 
 .week-name {
   font-size: 22rpx;
-  font-weight: 600;
-  color: var(--ink-2);
+  color: var(--ink-3);
 }
 
 .week-date {
-  margin-top: 2rpx;
-  font-size: 20rpx;
-  color: var(--ink-3);
-}
-
-.week-score {
-  margin-top: 8rpx;
-  font-size: 26rpx;
-  font-weight: 700;
+  margin-top: 4rpx;
+  font-size: 32rpx;
   color: var(--ink-1);
 }
 
-.dot {
+.week-dot {
+  width: 10rpx;
+  height: 10rpx;
   margin-top: 8rpx;
-  width: 12rpx;
-  height: 12rpx;
   border-radius: 50%;
 }
 
-.day-head {
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-start;
+.week-day.today .week-name {
+  font-weight: 700;
+  color: var(--brand);
 }
 
-.day-head-main {
-  display: flex;
-  flex-direction: column;
+.week-day.on {
+  background: var(--ink-1);
 }
 
-.day-tag {
-  margin-top: 6rpx;
+.week-day.on .week-name,
+.week-day.on .week-date {
+  color: #ffffff;
+}
+
+/* 总览 */
+.overview {
+  padding: 32rpx 32rpx 24rpx;
+}
+
+.ov-main {
+  display: flex;
+  align-items: center;
+  gap: 36rpx;
+}
+
+.ov-score {
+  font-size: 60rpx;
+  line-height: 1.05;
+}
+
+.ov-grade {
+  margin-top: 2rpx;
+  font-size: 21rpx;
+  color: var(--ink-3);
+}
+
+.ov-right {
+  flex: 1;
+  min-width: 0;
+}
+
+.ov-kcal-num {
+  font-size: 44rpx;
+  color: var(--ink-1);
+}
+
+.ov-kcal-target {
+  margin-left: 8rpx;
   font-size: 22rpx;
   color: var(--ink-3);
 }
 
-.score-row {
+.ov-kcal-bar {
+  margin-top: 12rpx;
+}
+
+.ov-macros {
   display: flex;
-  align-items: center;
+  gap: 16rpx;
   margin-top: 24rpx;
 }
 
-.score-box {
-  width: 170rpx;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  flex-shrink: 0;
-}
-
-.score-num {
-  font-size: 72rpx;
-  font-weight: 800;
-  line-height: 1.1;
-}
-
-.score-grade {
-  margin-top: 4rpx;
-  font-size: 22rpx;
-  font-weight: 700;
-}
-
-.totals {
+.ov-macro {
   flex: 1;
-  margin-left: 20rpx;
+  min-width: 0;
 }
 
-.total-row,
-.dim {
-  display: flex;
-  align-items: center;
-  margin-bottom: 10rpx;
+.ov-macro-value {
+  display: block;
+  font-size: 26rpx;
+  color: var(--ink-1);
 }
 
-.total-label,
-.dim-label {
-  width: 64rpx;
-  font-size: 22rpx;
-  color: var(--ink-2);
-  flex-shrink: 0;
-}
-
-.bar {
-  flex: 1;
-  height: 10rpx;
-  border-radius: 10rpx;
-  background: var(--bg-subtle);
+.ov-macro-bar {
+  height: 8rpx;
+  margin: 8rpx 0 6rpx;
+  border-radius: 8rpx;
+  background: var(--bg-muted);
   overflow: hidden;
 }
 
-.bar-fill {
+.ov-macro-fill {
   height: 100%;
-  border-radius: 10rpx;
-  background: var(--brand);
+  border-radius: 8rpx;
 }
 
-.total-value,
-.dim-value {
-  width: 170rpx;
-  text-align: right;
-  font-size: 22rpx;
-  color: var(--ink-2);
-  flex-shrink: 0;
+.ov-macro-label {
+  font-size: 21rpx;
+  color: var(--ink-3);
 }
 
-.dim-value {
-  width: 80rpx;
-}
-
-.dims {
-  margin-top: 16rpx;
+.ov-foot {
+  display: flex;
+  align-items: center;
+  gap: 12rpx;
+  margin-top: 24rpx;
   padding-top: 20rpx;
   border-top: 1px solid var(--line);
 }
 
-.note {
-  display: block;
-  margin-top: 12rpx;
-  font-size: 22rpx;
-  line-height: 1.6;
-  color: var(--amber);
-}
-
-.diet-alert {
+.ov-more {
   display: flex;
   align-items: center;
-  padding: 20rpx 24rpx;
-  border-radius: var(--r-lg);
-  margin-bottom: 16rpx;
+  margin-left: auto;
+  font-size: 24rpx;
+  color: var(--ink-3);
 }
 
-.diet-alert-body {
+/* 提醒 */
+.alert {
+  display: flex;
+  align-items: center;
+  gap: 16rpx;
+  margin-bottom: 24rpx;
+  padding: 22rpx 24rpx;
+  border-radius: var(--r-lg);
+  background: var(--bg-card);
+}
+
+.alert-main {
   flex: 1;
   min-width: 0;
   display: flex;
-  flex-direction: column;
+  align-items: flex-start;
+  gap: 16rpx;
 }
 
-.diet-alert-title {
-  font-size: 25rpx;
+.alert-body {
+  flex: 1;
+  min-width: 0;
+}
+
+.alert-title {
+  display: block;
+  font-size: 26rpx;
   font-weight: 700;
 }
 
-.diet-alert-detail {
-  margin-top: 4rpx;
-  font-size: 22rpx;
-  line-height: 1.5;
+.alert-detail {
+  display: block;
+  margin-top: 2rpx;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: 23rpx;
+  opacity: 0.85;
 }
 
-.level-red {
+.alert-detail-full {
+  white-space: normal;
+}
+
+.alert-red {
   background: var(--red-soft);
   color: var(--red);
 }
 
-.level-amber {
+.alert-amber {
   background: var(--amber-soft);
   color: var(--amber);
 }
 
-.level-green {
+.alert-green {
   background: var(--brand-soft);
   color: var(--brand-dark);
 }
 
-.level-info {
+.alert-info {
   background: var(--bg-subtle);
   color: var(--ink-2);
 }
 
-.fix-btn {
-  margin-left: 16rpx;
-  padding: 10rpx 20rpx;
+.alert-fix {
+  flex: none;
+  background: #ffffff;
+  color: var(--ink-1);
+}
+
+.alert-more {
+  flex: none;
+  padding: 6rpx 16rpx;
+  border-radius: 999rpx;
+  background: rgba(255, 255, 255, 0.7);
   font-size: 22rpx;
+  font-weight: 700;
+}
+
+/* 工具 */
+.tools {
+  display: flex;
+  justify-content: space-between;
+  padding: 8rpx 8rpx 0;
+}
+
+.tool {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 120rpx;
+}
+
+.tool-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 96rpx;
+  height: 96rpx;
+  border-radius: 32rpx;
   background: var(--bg-card);
-  color: inherit;
-  flex-shrink: 0;
+  box-shadow: var(--shadow-card);
+}
+
+.tool-label {
+  margin-top: 12rpx;
+  font-size: 22rpx;
+  color: var(--ink-2);
+}
+
+/* 四餐 */
+.meals-head {
+  margin-top: 44rpx;
+}
+
+.seg-mini {
+  width: 240rpx;
+  padding: 4rpx;
+}
+
+.seg-mini .seg-item {
+  height: 52rpx;
+  font-size: 23rpx;
+}
+
+.meal {
+  padding: 28rpx 28rpx 12rpx;
 }
 
 .meal-head {
   display: flex;
+  align-items: center;
   justify-content: space-between;
+  margin-bottom: 8rpx;
+}
+
+.meal-title {
+  display: flex;
   align-items: baseline;
-  margin-bottom: 6rpx;
+  gap: 16rpx;
+}
+
+.meal-name {
+  font-size: 32rpx;
+  font-weight: 700;
 }
 
 .meal-kcal {
@@ -1330,469 +1527,570 @@ function goPlan(): void {
 
 .meal-kcal-num {
   font-size: 28rpx;
-  font-weight: 700;
   color: var(--ink-1);
+}
+
+.add-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 60rpx;
+  height: 60rpx;
+  border-radius: 50%;
+  background: var(--brand-soft);
 }
 
 .item {
   display: flex;
-  flex-direction: column;
-  padding: 18rpx 0;
-  border-top: 1px solid var(--line);
+  align-items: center;
+  gap: 20rpx;
+  padding: 16rpx 0;
 }
 
-.item-main {
+.thumb {
+  flex: none;
+  width: 84rpx;
+  height: 84rpx;
+  border-radius: 22rpx;
+  background: var(--bg-subtle);
+}
+
+.thumb-initial {
   display: flex;
   align-items: center;
+  justify-content: center;
+  font-size: 32rpx;
+  font-weight: 700;
+  color: var(--brand-dark);
+  background: var(--brand-soft);
 }
 
 .item-info {
   flex: 1;
   min-width: 0;
+}
+
+.item-name-row {
   display: flex;
-  flex-direction: column;
+  align-items: center;
+  gap: 10rpx;
 }
 
 .item-name {
-  display: flex;
-  align-items: center;
-  gap: 8rpx;
-  font-size: 26rpx;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: 28rpx;
   font-weight: 600;
 }
 
-.item-sub,
-.pick-sub {
+.item-flag {
+  flex: none;
+  padding: 0 8rpx;
+  border-radius: 6rpx;
+  font-size: 19rpx;
+  font-weight: 600;
+}
+
+.flag-red {
+  background: var(--red-soft);
+  color: var(--red);
+}
+
+.flag-amber {
+  background: var(--amber-soft);
+  color: var(--amber);
+}
+
+.item-amount {
+  display: block;
   margin-top: 4rpx;
-  font-size: 21rpx;
+  font-size: 24rpx;
+  font-weight: 600;
+  color: var(--ink-2);
+}
+
+.item-amount-sub {
+  margin-left: 8rpx;
+  font-weight: 400;
   color: var(--ink-3);
 }
 
-.kcal {
-  font-weight: 700;
+.item-kcal {
+  flex: none;
+  font-size: 30rpx;
   color: var(--ink-1);
 }
 
-/* 一份食材的蛋白、碳水、脂肪、纤维. */
-.macros {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8rpx;
-  margin-top: 10rpx;
-}
-
-.macro {
-  padding: 2rpx 10rpx;
-  border-radius: 8rpx;
-  background: var(--bg-subtle);
+.item-kcal-unit {
   font-size: 20rpx;
   color: var(--ink-3);
 }
 
-.macro-value {
-  font-weight: 600;
-  color: var(--ink-2);
-}
-
-/* 份量：点开份量面板，用刻度尺或份量单位调整 */
-.amount {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  margin-left: 12rpx;
-  padding: 6rpx 14rpx;
-  min-width: 96rpx;
-  border: 1px solid var(--line-strong);
-  border-radius: var(--r-sm);
-  flex-shrink: 0;
-}
-
-.amount-value {
-  font-size: 24rpx;
-  font-weight: 700;
-  color: var(--ink-1);
-}
-
-.amount-edit {
-  font-size: 18rpx;
-  color: var(--brand-dark);
-}
-
-.item-op {
-  margin-left: 10rpx;
-  width: 48rpx;
-  height: 48rpx;
-  line-height: 48rpx;
-  text-align: center;
-  border-radius: var(--r-sm);
-  background: var(--brand-soft);
-  color: var(--brand-dark);
-  font-size: 22rpx;
-  font-weight: 700;
-  flex-shrink: 0;
-}
-
-.item-del {
-  background: var(--bg-subtle);
-  color: var(--ink-3);
-  font-size: 28rpx;
-}
-
 .meal-empty {
-  padding: 18rpx 0;
-  border-top: 1px solid var(--line);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8rpx;
+  height: 96rpx;
+  margin: 8rpx 0 16rpx;
+  border: 2rpx dashed var(--line-strong);
+  border-radius: var(--r-lg);
+  font-size: 25rpx;
+  color: var(--ink-3);
+}
+
+.foot-hint {
+  display: block;
+  margin-top: 8rpx;
+  text-align: center;
   font-size: 22rpx;
-  color: var(--ink-3);
+  color: var(--ink-4);
 }
 
-.add-row {
-  padding: 18rpx 0 4rpx;
-  border-top: 1px dashed var(--line-strong);
-  text-align: center;
-  font-size: 24rpx;
-  font-weight: 600;
-  color: var(--brand-dark);
-}
-
-/* H5 的导航栏与 tabBar 在页面之内，用 uni-app 的窗口变量让出位置；小程序端两者为 0 */
-.mask {
-  position: fixed;
-  left: 0;
-  right: 0;
-  top: var(--window-top, 0px);
-  bottom: var(--window-bottom, 0px);
-  z-index: 100;
-  background: rgba(15, 23, 42, 0.45);
-  display: flex;
-  flex-direction: column;
-  justify-content: flex-end;
-}
-
-.sheet {
-  background: var(--bg-card);
-  border-radius: var(--r-xl) var(--r-xl) 0 0;
-  padding: 28rpx 32rpx 40rpx;
-}
-
-.sheet-head {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: 16rpx;
-}
-
-.sheet-close {
-  font-size: 24rpx;
-  color: var(--ink-3);
-}
-
-.sheet-title {
-  display: flex;
-  align-items: center;
-  gap: 12rpx;
-  min-width: 0;
-}
-
-.sheet-back {
-  font-size: 24rpx;
-  color: var(--brand-dark);
-  flex-shrink: 0;
-}
-
-.portion-tabs {
-  display: flex;
-  padding: 6rpx;
-  border-radius: var(--r-sm);
-  background: var(--bg-subtle);
-}
-
-.portion-tab {
-  flex: 1;
-  padding: 12rpx 0;
-  border-radius: 12rpx;
-  text-align: center;
-  font-size: 24rpx;
-  color: var(--ink-2);
-}
-
-.portion-tab.on {
-  background: var(--bg-card);
-  font-weight: 700;
-  color: var(--brand-dark);
+/* 份量弹层 */
+.portion-seg {
+  margin: 8rpx 0 12rpx;
 }
 
 .portion-value {
   display: flex;
-  justify-content: center;
   align-items: center;
-  gap: 40rpx;
-  margin-top: 28rpx;
+  justify-content: space-between;
+  margin-top: 16rpx;
 }
 
-.portion-btn {
-  width: 64rpx;
-  height: 64rpx;
-  line-height: 64rpx;
+.step-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 88rpx;
+  height: 88rpx;
   border-radius: 50%;
-  border: 1px solid var(--line-strong);
-  text-align: center;
-  font-size: 32rpx;
-  color: var(--ink-2);
+  background: var(--bg-subtle);
 }
 
 .portion-amount {
-  min-width: 200rpx;
-  text-align: center;
+  display: flex;
+  align-items: baseline;
+  justify-content: center;
 }
 
 .portion-num {
-  font-size: 64rpx;
-  font-weight: 800;
+  font-size: 88rpx;
   color: var(--ink-1);
 }
 
 .portion-unit {
-  margin-left: 6rpx;
-  font-size: 26rpx;
+  margin-left: 8rpx;
+  font-size: 30rpx;
+  font-weight: 600;
   color: var(--ink-2);
 }
 
 .portion-sub {
   display: block;
-  margin: 4rpx 0 16rpx;
   text-align: center;
-  font-size: 22rpx;
+  font-size: 24rpx;
   color: var(--ink-3);
 }
 
-.portion-nutrition {
-  margin-top: 12rpx;
-  padding: 16rpx 20rpx;
-  border-radius: var(--r-sm);
-  background: var(--brand-soft);
+.nutri {
+  display: flex;
+  margin-top: 20rpx;
+  padding: 20rpx 0;
+  border-radius: var(--r-lg);
+  background: var(--bg-subtle);
 }
 
-.portion-kcal {
-  font-size: 22rpx;
-  color: var(--ink-2);
+.nutri-cell {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.nutri-kcal {
+  border-right: 1px solid var(--line-strong);
+}
+
+.nutri-v {
+  font-size: 30rpx;
+  color: var(--ink-1);
+}
+
+.nutri-k {
+  margin-top: 2rpx;
+  font-size: 21rpx;
+  color: var(--ink-3);
+}
+
+.portion-actions {
+  margin-top: 24rpx;
+}
+
+.btn-text {
+  margin-left: 10rpx;
 }
 
 .portion-confirm {
   margin-top: 20rpx;
 }
 
-.sheet-body {
-  max-height: 900rpx;
-}
-
-.sheet-hint {
-  display: block;
-  margin-top: 16rpx;
-  font-size: 22rpx;
-  color: var(--ink-3);
-}
-
-.search-row {
+/* 添加食材 */
+.search {
   display: flex;
   align-items: center;
-  margin-bottom: 16rpx;
+  gap: 16rpx;
+  height: 80rpx;
+  padding: 0 12rpx 0 28rpx;
+  border-radius: 999rpx;
+  background: var(--bg-subtle);
 }
 
-.search {
+.search-input {
   flex: 1;
-  height: 72rpx;
-  padding: 0 24rpx;
-  border-radius: var(--r-md);
-  background: var(--bg-subtle);
-  font-size: 26rpx;
+  height: 80rpx;
+  background: transparent;
+  font-size: 28rpx;
 }
 
 .search-new {
-  margin-left: 16rpx;
-  padding: 0 22rpx;
-  height: 72rpx;
-  line-height: 72rpx;
-  border-radius: var(--r-md);
-  background: var(--brand-soft);
+  display: flex;
+  align-items: center;
+  gap: 4rpx;
+  height: 60rpx;
+  padding: 0 20rpx;
+  border-radius: 999rpx;
+  background: #ffffff;
+  font-size: 24rpx;
+  font-weight: 600;
   color: var(--brand-dark);
-  font-size: 25rpx;
-  font-weight: 700;
+}
+
+.filter {
+  margin: 20rpx 0 8rpx;
+  white-space: nowrap;
+}
+
+.filter-row {
+  display: inline-flex;
+  gap: 12rpx;
+}
+
+.filter-row .chip {
+  flex: none;
+  height: 56rpx;
+  padding: 0 24rpx;
+  font-size: 24rpx;
+}
+
+.food-list {
+  height: 56vh;
 }
 
 .pick {
   display: flex;
   align-items: center;
+  gap: 20rpx;
   padding: 18rpx 0;
-  border-top: 1px solid var(--line);
-}
-
-.pick-thumb {
-  width: 80rpx;
-  height: 80rpx;
-  border-radius: 18rpx;
-  background: var(--bg-subtle);
-  margin-right: 18rpx;
-  flex-shrink: 0;
+  border-bottom: 1px solid var(--line);
 }
 
 .pick-info {
   flex: 1;
   min-width: 0;
-  display: flex;
-  flex-direction: column;
-}
-
-.pick-name {
-  font-size: 26rpx;
-  font-weight: 600;
 }
 
 .pick-title {
   display: flex;
   align-items: center;
+  gap: 10rpx;
 }
 
-.pick-mine {
-  margin-left: 10rpx;
+.pick-name {
+  font-size: 28rpx;
+  font-weight: 600;
+  color: var(--ink-1);
 }
 
-.pick-initial {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: var(--brand-soft);
-  color: var(--brand-dark);
-  font-size: 32rpx;
-  font-weight: 700;
-}
-
-.pick-edit {
-  margin-left: 16rpx;
+.pick-sub {
+  display: block;
+  margin-top: 4rpx;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
   font-size: 23rpx;
   color: var(--ink-3);
 }
 
-.pick-add {
-  margin-left: 16rpx;
-  font-size: 36rpx;
-  font-weight: 700;
-  color: var(--brand);
+.pick-op {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 60rpx;
+  height: 60rpx;
 }
 
-.pick-diff {
-  margin-left: 16rpx;
-  font-size: 22rpx;
+.pick-add {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 56rpx;
+  height: 56rpx;
+  border-radius: 50%;
+  background: var(--brand);
+}
+
+.diff {
+  flex: none;
+  min-width: 80rpx;
+  padding: 6rpx 14rpx;
+  border-radius: 999rpx;
+  text-align: center;
+  font-size: 23rpx;
   font-weight: 700;
+  background: var(--brand-soft);
   color: var(--brand-dark);
 }
 
-.pick-diff.up {
+.diff.up {
+  background: var(--amber-soft);
   color: var(--amber);
 }
 
-.insp {
-  padding: 20rpx 0;
-  border-top: 1px solid var(--line);
+/* 评分详情 */
+.dims {
+  padding: 8rpx 0 16rpx;
+}
+
+.dim {
   display: flex;
-  flex-direction: column;
+  align-items: center;
+  gap: 20rpx;
+  height: 64rpx;
+}
+
+.dim-label {
+  width: 96rpx;
+  font-size: 25rpx;
+  color: var(--ink-2);
+}
+
+.dim-bar {
+  flex: 1;
+}
+
+.dim-value {
+  width: 80rpx;
+  text-align: right;
+  font-size: 22rpx;
+  color: var(--ink-3);
+}
+
+.sheet-note {
+  margin-bottom: 20rpx;
+}
+
+.alert-sheet {
+  margin-bottom: 16rpx;
+}
+
+/* 灵感 */
+.insp {
+  margin-bottom: 20rpx;
+  padding: 24rpx;
+  border-radius: var(--r-lg);
+  background: var(--bg-subtle);
 }
 
 .insp-head {
   display: flex;
-  justify-content: space-between;
   align-items: center;
+  gap: 12rpx;
+}
+
+.insp-scene {
+  font-size: 23rpx;
+  color: var(--ink-3);
 }
 
 .insp-kcal {
+  margin-left: auto;
   font-size: 22rpx;
-  font-weight: 700;
-  color: var(--ink-2);
+  color: var(--ink-3);
 }
 
 .insp-title {
-  margin-top: 8rpx;
-  font-size: 26rpx;
+  display: block;
+  margin-top: 12rpx;
+  font-size: 29rpx;
   font-weight: 700;
 }
 
+.insp-items {
+  display: block;
+  margin-top: 6rpx;
+  font-size: 23rpx;
+  line-height: 1.6;
+  color: var(--ink-2);
+}
+
+.sheet-hint {
+  display: block;
+  padding: 12rpx 0 8rpx;
+  text-align: center;
+  font-size: 22rpx;
+  color: var(--ink-3);
+}
+
+/* 复制 */
+.copy-row {
+  display: flex;
+  align-items: center;
+  gap: 24rpx;
+  padding: 18rpx 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.copy-day {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  width: 88rpx;
+  height: 88rpx;
+  border-radius: 24rpx;
+  background: var(--bg-subtle);
+}
+
+.copy-day.today {
+  background: var(--brand-soft);
+}
+
+.copy-week {
+  font-size: 28rpx;
+  font-weight: 700;
+}
+
+.copy-date {
+  font-size: 19rpx;
+  color: var(--ink-3);
+}
+
+/* 外食指南 */
 .guide {
-  padding: 20rpx 0;
-  border-top: 1px solid var(--line);
+  margin-bottom: 20rpx;
+  padding: 24rpx;
+  border-radius: var(--r-lg);
+  background: var(--bg-subtle);
 }
 
 .guide-scene {
   display: block;
-  margin-bottom: 10rpx;
-  font-size: 26rpx;
+  margin-bottom: 8rpx;
+  font-size: 28rpx;
   font-weight: 700;
 }
 
 .light {
   display: flex;
-  gap: 12rpx;
-  padding: 12rpx 16rpx;
-  margin-bottom: 8rpx;
-  border-radius: var(--r-sm);
-  font-size: 22rpx;
-  line-height: 1.5;
+  align-items: flex-start;
+  gap: 16rpx;
+  padding: 8rpx 0;
 }
 
-.light-tag {
-  font-weight: 700;
-  flex-shrink: 0;
+.light-dot {
+  flex: none;
+  width: 16rpx;
+  height: 16rpx;
+  margin-top: 12rpx;
+  border-radius: 50%;
 }
 
 .light-green {
-  background: var(--brand-soft);
-  color: var(--brand-dark);
+  background: var(--brand);
 }
 
 .light-amber {
-  background: var(--amber-soft);
-  color: var(--amber);
+  background: var(--amber);
 }
 
 .light-red {
-  background: var(--red-soft);
-  color: var(--red);
+  background: var(--red);
 }
 
-.rescue-field {
+.light-text {
+  font-size: 25rpx;
+  line-height: 1.6;
+  color: var(--ink-2);
+}
+
+/* 大餐对冲 */
+.rescue-head {
   display: flex;
+  align-items: baseline;
   justify-content: space-between;
-  font-size: 24rpx;
+  padding: 8rpx 4rpx 0;
+}
+
+.rescue-label {
+  font-size: 26rpx;
   color: var(--ink-2);
 }
 
 .rescue-kcal {
-  font-weight: 700;
-  color: var(--ink-1);
+  font-size: 24rpx;
+  color: var(--amber);
 }
 
-.steps {
-  padding: 20rpx 24rpx;
-  border-radius: var(--r-lg);
-  background: var(--bg-subtle);
+.rescue-kcal .num {
+  font-size: 48rpx;
 }
 
-.steps-title {
-  display: block;
-  margin-bottom: 12rpx;
-  font-size: 25rpx;
-  font-weight: 700;
+.rescue-note {
+  margin: 12rpx 0 20rpx;
 }
 
 .step {
   display: flex;
-  gap: 12rpx;
-  margin-bottom: 10rpx;
-  font-size: 23rpx;
-  line-height: 1.5;
-  color: var(--ink-2);
+  align-items: flex-start;
+  gap: 20rpx;
+  padding: 14rpx 0;
 }
 
 .step-no {
-  font-weight: 700;
-  color: var(--brand-dark);
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 44rpx;
+  height: 44rpx;
+  border-radius: 50%;
+  background: var(--ink-1);
+  font-size: 24rpx;
+  color: #ffffff;
+}
+
+.step-text {
+  flex: 1;
+  font-size: 26rpx;
+  line-height: 1.6;
+  color: var(--ink-1);
+}
+
+/* 加载骨架 */
+.sk-week {
+  height: 120rpx;
+  margin-bottom: 24rpx;
+}
+
+.sk-card {
+  height: 300rpx;
+  margin-bottom: 24rpx;
+}
+
+.sk-meal {
+  height: 360rpx;
 }
 </style>

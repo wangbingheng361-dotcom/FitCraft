@@ -10,7 +10,10 @@ import type {
   SaveBodyProfileCmd,
   WeightRecordVo,
 } from '@/api/types'
+import AppIcon from '@/components/AppIcon.vue'
+import BottomSheet from '@/components/BottomSheet.vue'
 import { ACTIVITY_OPTIONS, GENDER_OPTIONS, INJURY_OPTIONS } from '@/constants/labels'
+import { PALETTE } from '@/constants/palette'
 import { ROUTES } from '@/constants/routes'
 import { useBodyStore } from '@/stores/body'
 import { showError } from '@/utils/feedback'
@@ -30,7 +33,7 @@ const RECENT_LOGS = 5
 type Tab = 'trend' | 'profile'
 
 const TABS: { value: Tab; label: string }[] = [
-  { value: 'trend', label: '趋势与报告' },
+  { value: 'trend', label: '体重趋势' },
   { value: 'profile', label: '身体档案' },
 ]
 
@@ -84,7 +87,6 @@ const form = reactive<ProfileForm>({
 
 const weightForm = reactive<WeightForm>({ date: '', weightKg: '', bodyFatPct: '', waistCm: '' })
 
-const genderIndex = computed(() => GENDER_OPTIONS.findIndex((o) => o.value === form.gender))
 const activityIndex = computed(() =>
   ACTIVITY_OPTIONS.findIndex((o) => o.value === form.activityLevel),
 )
@@ -117,8 +119,8 @@ function fillForm(profile: BodyProfileVo): void {
   form.injuries = [...profile.injuries]
 }
 
-function onGenderChange(e: PickerChange): void {
-  form.gender = GENDER_OPTIONS[Number(e.detail.value)].value
+function selectGender(gender: Gender): void {
+  form.gender = gender
 }
 
 function onBirthYearChange(e: PickerChange): void {
@@ -330,6 +332,16 @@ const chart = computed(() => {
   }
 })
 
+/** 从建档到目标的完成比例，只用于画进度条；变化量与剩余量由后端给出. */
+const goalProgress = computed(() => {
+  const trend = body.trend
+  if (!trend || trend.startWeightKg === trend.targetWeightKg) {
+    return 0
+  }
+  const done = (trend.startWeightKg - trend.currentWeightKg) / (trend.startWeightKg - trend.targetWeightKg)
+  return Math.max(0, Math.min(100, Math.round(done * 100)))
+})
+
 const recentLogs = computed<WeightRecordVo[]>(() =>
   [...(body.trend?.records ?? [])].reverse().slice(0, RECENT_LOGS),
 )
@@ -338,7 +350,15 @@ function goReport(): void {
   uni.navigateTo({ url: ROUTES.bodyReport })
 }
 
-onShow(async () => {
+/** 加载失败（网络或服务冷启动超时）：显示重试，而不是留一片空白. */
+const failed = ref(false)
+
+onShow(() => {
+  reload()
+})
+
+async function reload(): Promise<void> {
+  failed.value = false
   try {
     await body.refresh()
     if (body.profile) {
@@ -346,15 +366,24 @@ onShow(async () => {
     } else if (body.missingProfile) {
       tab.value = 'profile'
     }
+    // 今日页点了体重格子：切到趋势并直接打开记录弹层
+    if (body.weightSheetRequested) {
+      body.weightSheetRequested = false
+      if (body.trend) {
+        tab.value = 'trend'
+        openWeightSheet()
+      }
+    }
   } catch (error) {
+    failed.value = true
     showError(error)
   }
-})
+}
 </script>
 
 <template>
   <view class="page">
-    <view class="seg">
+    <view v-if="!body.missingProfile" class="seg top-seg">
       <view
         v-for="item in TABS"
         :key="item.value"
@@ -365,47 +394,50 @@ onShow(async () => {
         {{ item.label }}
       </view>
     </view>
+    <view v-else class="welcome">
+      <text class="welcome-title">建个身体档案</text>
+      <text class="welcome-desc">1 分钟填完，帮你算出每天吃多少、怎么练</text>
+    </view>
 
     <template v-if="tab === 'trend'">
-      <view v-if="body.missingProfile" class="card">
-        <text class="card-title">先完善身体档案</text>
-        <text class="card-desc">建档后可以记录体重、查看趋势与阶段身体报告。</text>
-        <button class="btn btn-primary btn-block gap-top" @tap="tab = 'profile'">去建档</button>
-      </view>
-
-      <template v-else-if="body.trend && body.profile">
-        <view class="card report-entry" @tap="goReport">
-          <view>
-            <text class="card-title">阶段身体报告</text>
-            <text class="card-desc">本周饮食、蛋白、训练、睡眠饮水与体态趋势五维评分，附调整建议</text>
+      <template v-if="body.trend && body.profile">
+        <!-- 当前体重与目标进度 -->
+        <view class="card hero">
+          <view class="hero-top">
+            <view>
+              <text class="hero-k">当前体重</text>
+              <view class="hero-weight">
+                <text class="hero-num num">{{ body.trend.currentWeightKg }}</text>
+                <text class="hero-unit">kg</text>
+                <text class="hero-change" :class="body.trend.changeKg <= 0 ? 'down' : 'up'">
+                  {{ signed(body.trend.changeKg) }}
+                </text>
+              </view>
+            </view>
+            <button class="btn btn-primary btn-sm hero-btn" @tap="openWeightSheet">
+              <AppIcon name="plus" :size="26" color="#ffffff" :stroke="2.8" />
+              <text class="btn-text">记录</text>
+            </button>
           </view>
-          <text class="entry-arrow">›</text>
+          <view class="goal">
+            <view class="goal-track">
+              <view class="goal-fill" :style="{ width: `${goalProgress}%` }" />
+              <view class="goal-pin" :style="{ left: `${goalProgress}%` }" />
+            </view>
+            <view class="goal-labels">
+              <text>建档 {{ body.trend.startWeightKg }}</text>
+              <text class="goal-left">还差 {{ body.trend.remainingKg }} kg</text>
+              <text>目标 {{ body.trend.targetWeightKg }}</text>
+            </view>
+          </view>
         </view>
 
+        <!-- 趋势图 -->
         <view class="card">
           <view class="card-head">
-            <text class="card-title">体重趋势</text>
-            <button class="btn btn-soft btn-mini" @tap="openWeightSheet">记录</button>
+            <text class="card-title">近 90 天</text>
+            <text class="card-sub">{{ body.trend.records.length }} 次记录</text>
           </view>
-          <view class="summary">
-            <view class="summary-item">
-              <text class="summary-label">建档</text>
-              <text class="summary-value">{{ body.trend.startWeightKg }} kg</text>
-            </view>
-            <view class="summary-item">
-              <text class="summary-label">当前</text>
-              <text class="summary-value">{{ body.trend.currentWeightKg }} kg</text>
-              <text class="summary-sub" :class="body.trend.changeKg <= 0 ? 'down' : 'up'">
-                {{ signed(body.trend.changeKg) }} kg
-              </text>
-            </view>
-            <view class="summary-item">
-              <text class="summary-label">目标</text>
-              <text class="summary-value">{{ body.trend.targetWeightKg }} kg</text>
-              <text class="summary-sub">还差 {{ body.trend.remainingKg }} kg</text>
-            </view>
-          </view>
-
           <view v-if="chart" class="chart">
             <view class="chart-axis">
               <text>{{ chart.maxLabel }}</text>
@@ -438,112 +470,154 @@ onShow(async () => {
             <text>{{ chart.firstDate }}</text>
             <text>{{ chart.lastDate }}</text>
           </view>
-          <text class="chart-hint">最近 90 天 · 同一天再次记录会覆盖当天的数据</text>
+          <view v-else class="empty">还没有记录</view>
         </view>
 
-        <view v-if="body.metrics" class="card">
-          <text class="card-title">体成分与代谢基线</text>
-          <view class="tiles">
-            <view class="tile">
-              <text class="tile-k">BMI</text>
-              <text class="tile-v">{{ body.metrics.bmi }}</text>
-              <text class="tile-s">{{ body.metrics.bmiLevelLabel }}</text>
-            </view>
-            <view class="tile">
-              <text class="tile-k">BMR / TDEE</text>
-              <text class="tile-v">{{ body.metrics.bmrKcal }} / {{ body.metrics.tdeeKcal }}</text>
-              <text class="tile-s">安全下限 {{ body.metrics.safeMinKcal }} kcal</text>
-            </view>
-            <view class="tile">
-              <text class="tile-k">体脂率</text>
-              <text class="tile-v">{{ body.profile.bodyFatPct ?? '—' }}{{ body.profile.bodyFatPct === null ? '' : '%' }}</text>
-              <text class="tile-s">理想体重 {{ body.metrics.idealWeightMinKg }}~{{ body.metrics.idealWeightMaxKg }} kg</text>
-            </view>
-            <view class="tile">
-              <text class="tile-k">腰臀比</text>
-              <text class="tile-v">{{ body.metrics.waistHipRatio ?? '—' }}</text>
-              <text class="tile-s">
-                {{ body.metrics.waistHipRatio === null ? '填写腰围、臀围后计算' : body.metrics.waistHipRiskHigh ? '内脏脂肪风险偏高' : '内脏脂肪风险较低' }}
-              </text>
-            </view>
+        <!-- 身体报告入口 -->
+        <view class="card report" @tap="goReport">
+          <view class="report-icon">
+            <AppIcon name="report" :size="44" color="#ffffff" />
           </view>
+          <view class="report-info">
+            <text class="report-title">阶段身体报告</text>
+            <text class="report-desc">五维评分 · 调整建议</text>
+          </view>
+          <AppIcon name="chevron-right" :size="32" :color="PALETTE.ink4" />
         </view>
 
-        <view class="card">
-          <text class="card-title">近期测量日志</text>
-          <view v-for="log in recentLogs" :key="log.date" class="log-row">
-            <text class="log-date">{{ log.date }}</text>
-            <text class="log-weight">{{ log.weightKg }} kg</text>
-            <text class="log-extra">
-              {{ log.bodyFatPct === null ? '' : `体脂 ${log.bodyFatPct}%` }}
-              {{ log.waistCm === null ? '' : ` 腰围 ${log.waistCm}cm` }}
+        <!-- 代谢基线 -->
+        <view v-if="body.metrics" class="tiles">
+          <view class="tile">
+            <text class="tile-k">BMI</text>
+            <text class="tile-v num">{{ body.metrics.bmi }}</text>
+            <text class="tile-s">{{ body.metrics.bmiLevelLabel }}</text>
+          </view>
+          <view class="tile">
+            <text class="tile-k">每日消耗</text>
+            <text class="tile-v num">{{ body.metrics.tdeeKcal }}</text>
+            <text class="tile-s">基础代谢 {{ body.metrics.bmrKcal }}</text>
+          </view>
+          <view class="tile">
+            <text class="tile-k">体脂率</text>
+            <text class="tile-v num">{{ body.profile.bodyFatPct === null ? '—' : `${body.profile.bodyFatPct}%` }}</text>
+            <text class="tile-s">理想 {{ body.metrics.idealWeightMinKg }}~{{ body.metrics.idealWeightMaxKg }}kg</text>
+          </view>
+          <view class="tile">
+            <text class="tile-k">腰臀比</text>
+            <text class="tile-v num" :class="{ warn: body.metrics.waistHipRiskHigh }">
+              {{ body.metrics.waistHipRatio ?? '—' }}
+            </text>
+            <text class="tile-s">
+              {{ body.metrics.waistHipRatio === null ? '填腰围臀围后计算' : body.metrics.waistHipRiskHigh ? '内脏脂肪偏高' : '风险较低' }}
             </text>
           </view>
-          <view v-if="!recentLogs.length" class="empty">还没有记录</view>
+        </view>
+
+        <!-- 最近记录 -->
+        <view v-if="recentLogs.length" class="section">
+          <view class="section-head">
+            <text class="section-title">最近记录</text>
+          </view>
+          <view class="card logs">
+            <view v-for="log in recentLogs" :key="log.date" class="log">
+              <text class="log-date">{{ shortDate(log.date) }}</text>
+              <text class="log-extra">
+                {{ log.bodyFatPct === null ? '' : `体脂 ${log.bodyFatPct}%` }}{{ log.waistCm === null ? '' : `  腰围 ${log.waistCm}` }}
+              </text>
+              <text class="log-weight"><text class="num">{{ log.weightKg }}</text> kg</text>
+            </view>
+          </view>
         </view>
       </template>
 
-      <view v-else-if="body.loading" class="empty">加载中…</view>
+      <view v-else-if="body.loading">
+        <view class="skeleton sk-hero" />
+        <view class="skeleton sk-chart" />
+      </view>
+      <view v-else-if="failed" class="card empty-state">
+            <view class="empty-icon">
+              <AppIcon name="refresh" :size="56" :color="PALETTE.ink3" />
+            </view>
+            <text class="empty-title">没加载出来</text>
+            <text class="empty-desc">网络不太好，点一下再试</text>
+            <button class="btn btn-primary" @tap="reload">重试</button>
+          </view>
     </template>
 
+    <!-- 身体档案 -->
     <template v-else>
-      <view class="sec-bar">基础信息</view>
       <view class="card form">
-        <picker :range="GENDER_OPTIONS" range-key="label" :value="genderIndex" @change="onGenderChange">
-          <view class="row">
-            <text class="row-label">性别</text>
-            <text class="row-value">{{ GENDER_OPTIONS[genderIndex].label }}</text>
+        <view class="list-row">
+          <text class="list-label">性别</text>
+          <view class="seg seg-mini">
+            <view
+              v-for="option in GENDER_OPTIONS"
+              :key="option.value"
+              class="seg-item"
+              :class="{ on: form.gender === option.value }"
+              @tap="selectGender(option.value)"
+            >
+              {{ option.label }}
+            </view>
           </view>
-        </picker>
+        </view>
         <picker :range="birthYears" :value="birthYearIndex" @change="onBirthYearChange">
-          <view class="row">
-            <text class="row-label">出生年份</text>
-            <text class="row-value">{{ form.birthYear }}</text>
+          <view class="list-row">
+            <text class="list-label">出生年份</text>
+            <text class="list-value">{{ form.birthYear }}</text>
+            <text class="list-arrow">›</text>
           </view>
         </picker>
-        <view class="row">
-          <text class="row-label">身高 (cm)</text>
-          <input v-model="form.heightCm" class="row-input" type="digit" placeholder="如 164" />
+        <view class="list-row">
+          <text class="list-label">身高</text>
+          <input placeholder-class="input-ph" v-model="form.heightCm" class="list-input" type="digit" placeholder="164" />
+          <text class="list-unit">cm</text>
         </view>
-        <view class="row">
-          <text class="row-label">当前体重 (kg)</text>
-          <input v-model="form.weightKg" class="row-input" type="digit" placeholder="如 61.2" />
+        <view class="list-row">
+          <text class="list-label">当前体重</text>
+          <input placeholder-class="input-ph" v-model="form.weightKg" class="list-input" type="digit" placeholder="61.2" />
+          <text class="list-unit">kg</text>
         </view>
-        <view class="row">
-          <text class="row-label">目标体重 (kg)</text>
-          <input v-model="form.targetWeightKg" class="row-input" type="digit" placeholder="如 55" />
+        <view class="list-row">
+          <text class="list-label">目标体重</text>
+          <input placeholder-class="input-ph" v-model="form.targetWeightKg" class="list-input" type="digit" placeholder="55" />
+          <text class="list-unit">kg</text>
         </view>
-        <picker
-          :range="ACTIVITY_OPTIONS"
-          range-key="label"
-          :value="activityIndex"
-          @change="onActivityChange"
-        >
-          <view class="row">
-            <text class="row-label">活动水平</text>
-            <text class="row-value">{{ ACTIVITY_OPTIONS[activityIndex].label }}</text>
+        <picker :range="ACTIVITY_OPTIONS" range-key="label" :value="activityIndex" @change="onActivityChange">
+          <view class="list-row">
+            <text class="list-label">活动水平</text>
+            <text class="list-value">{{ ACTIVITY_OPTIONS[activityIndex].label }}</text>
+            <text class="list-arrow">›</text>
           </view>
         </picker>
       </view>
-      <text class="form-hint">改了当前体重、体脂率或腰围，保存时会同时记为今天的体重记录；补记往日请到「趋势与报告」。</text>
 
-      <view class="sec-bar">选填：体脂与围度</view>
+      <view class="section-head form-head">
+        <text class="section-title">体脂与围度</text>
+        <text class="section-link">选填</text>
+      </view>
       <view class="card form">
-        <view class="row">
-          <text class="row-label">体脂率 (%)</text>
-          <input v-model="form.bodyFatPct" class="row-input" type="digit" placeholder="选填" />
+        <view class="list-row">
+          <text class="list-label">体脂率</text>
+          <input placeholder-class="input-ph" v-model="form.bodyFatPct" class="list-input" type="digit" placeholder="—" />
+          <text class="list-unit">%</text>
         </view>
-        <view class="row">
-          <text class="row-label">腰围 (cm)</text>
-          <input v-model="form.waistCm" class="row-input" type="digit" placeholder="选填" />
+        <view class="list-row">
+          <text class="list-label">腰围</text>
+          <input placeholder-class="input-ph" v-model="form.waistCm" class="list-input" type="digit" placeholder="—" />
+          <text class="list-unit">cm</text>
         </view>
-        <view class="row">
-          <text class="row-label">臀围 (cm)</text>
-          <input v-model="form.hipCm" class="row-input" type="digit" placeholder="选填" />
+        <view class="list-row">
+          <text class="list-label">臀围</text>
+          <input placeholder-class="input-ph" v-model="form.hipCm" class="list-input" type="digit" placeholder="—" />
+          <text class="list-unit">cm</text>
         </view>
       </view>
 
-      <view class="sec-bar">身体限制（影响动作推荐）</view>
+      <view class="section-head form-head">
+        <text class="section-title">身体限制</text>
+        <text class="section-link">影响动作推荐</text>
+      </view>
       <view class="card">
         <view class="chips">
           <view
@@ -556,156 +630,193 @@ onShow(async () => {
             {{ option.label }}
           </view>
         </view>
-        <view v-if="form.injuries.length" class="injury-notice">
-          <template v-if="injuriesChanged">保存后，系统会按通用健身安全做法替换相关训练动作，并给出安全提示。</template>
-          <template v-else>{{ body.profile?.injuryNotice }}</template>
+        <view v-if="form.injuries.length" class="note note-amber injury-note">
+          <AppIcon name="info" :size="30" :color="PALETTE.amber" />
+          <text v-if="injuriesChanged">保存后会替换相关训练动作，并给出安全提示</text>
+          <text v-else>{{ body.profile?.injuryNotice }}</text>
         </view>
       </view>
 
       <button class="btn btn-primary btn-block submit" :disabled="saving" @tap="submit">
-        {{ saving ? '保存中…' : '保存档案' }}
+        {{ saving ? '保存中…' : body.missingProfile ? '完成建档' : '保存' }}
       </button>
+      <text v-if="!body.missingProfile" class="hint center-hint">改了体重、体脂或腰围，会同时记为今天的记录</text>
     </template>
 
-    <view v-if="weightSheet && body.trend" class="mask" @tap="weightSheet = false">
-      <view class="sheet" @tap.stop>
-        <view class="sheet-head">
-          <text class="card-title">记录身体数据</text>
-          <text class="sheet-close" @tap="weightSheet = false">关闭</text>
-        </view>
-        <view class="form">
-          <picker
-            mode="date"
-            :value="weightForm.date"
-            :start="body.trend.earliestRecordDate"
-            :end="body.trend.today"
-            @change="onWeightDateChange"
-          >
-            <view class="row">
-              <text class="row-label">日期</text>
-              <text class="row-value">{{ weightForm.date === body.trend.today ? '今天' : weightForm.date }}</text>
-            </view>
-          </picker>
-          <view class="row">
-            <text class="row-label">体重 (kg)</text>
-            <input v-model="weightForm.weightKg" class="row-input" type="digit" placeholder="必填" />
-          </view>
-          <view class="row">
-            <text class="row-label">体脂率 (%)</text>
-            <input v-model="weightForm.bodyFatPct" class="row-input" type="digit" placeholder="选填" />
-          </view>
-          <view class="row">
-            <text class="row-label">腰围 (cm)</text>
-            <input v-model="weightForm.waistCm" class="row-input" type="digit" placeholder="选填" />
-          </view>
-        </view>
-        <text class="sheet-hint">可补记最近 60 天；记录今天或最新一天时会同步更新档案的当前体重。</text>
-        <button class="btn btn-primary btn-block gap-top" :disabled="saving" @tap="submitWeight">
-          {{ saving ? '保存中…' : '保存记录' }}
-        </button>
+    <BottomSheet v-if="weightSheet && body.trend" title="记录体重" @close="weightSheet = false">
+      <view class="weigh">
+        <input placeholder-class="input-ph" v-model="weightForm.weightKg" class="weigh-input num" type="digit" placeholder="0.0" :focus="weightSheet" />
+        <text class="weigh-unit">kg</text>
       </view>
-    </view>
+      <view class="card-flat">
+        <picker
+          mode="date"
+          :value="weightForm.date"
+          :start="body.trend.earliestRecordDate"
+          :end="body.trend.today"
+          @change="onWeightDateChange"
+        >
+          <view class="list-row">
+            <text class="list-label">日期</text>
+            <text class="list-value">{{ weightForm.date === body.trend.today ? '今天' : weightForm.date }}</text>
+            <text class="list-arrow">›</text>
+          </view>
+        </picker>
+        <view class="list-row">
+          <text class="list-label">体脂率 <text class="optional">选填</text></text>
+          <input placeholder-class="input-ph" v-model="weightForm.bodyFatPct" class="list-input" type="digit" placeholder="—" />
+          <text class="list-unit">%</text>
+        </view>
+        <view class="list-row">
+          <text class="list-label">腰围 <text class="optional">选填</text></text>
+          <input placeholder-class="input-ph" v-model="weightForm.waistCm" class="list-input" type="digit" placeholder="—" />
+          <text class="list-unit">cm</text>
+        </view>
+      </view>
+      <button class="btn btn-primary btn-block weigh-btn" :disabled="saving" @tap="submitWeight">
+        {{ saving ? '保存中…' : '保存' }}
+      </button>
+      <text class="hint center-hint">可补记最近 60 天，同一天再记会覆盖</text>
+    </BottomSheet>
   </view>
 </template>
 
 <style scoped>
-.seg {
-  display: flex;
-  padding: 6rpx;
-  margin-bottom: 24rpx;
-  border-radius: var(--r-lg);
-  background: var(--bg-subtle);
+.top-seg {
+  margin-bottom: 28rpx;
 }
 
-.seg-item {
-  flex: 1;
-  padding: 16rpx 0;
-  text-align: center;
-  border-radius: var(--r-md);
+.welcome {
+  margin: 16rpx 4rpx 32rpx;
+}
+
+.welcome-title {
+  display: block;
+  font-size: 48rpx;
+  font-weight: 800;
+}
+
+.welcome-desc {
+  display: block;
+  margin-top: 8rpx;
   font-size: 26rpx;
+  color: var(--ink-3);
+}
+
+/* 当前体重 */
+.hero {
+  padding: 36rpx 32rpx 32rpx;
+}
+
+.hero-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+}
+
+.hero-k {
+  font-size: 24rpx;
+  color: var(--ink-3);
+}
+
+.hero-weight {
+  display: flex;
+  align-items: baseline;
+  margin-top: 4rpx;
+}
+
+.hero-num {
+  font-size: 88rpx;
+  line-height: 1.05;
+}
+
+.hero-unit {
+  margin-left: 8rpx;
+  font-size: 28rpx;
   font-weight: 600;
   color: var(--ink-2);
 }
 
-.seg-item.on {
-  background: var(--bg-card);
-  color: var(--brand-dark);
-}
-
-.gap-top {
-  margin-top: 24rpx;
-}
-
-.report-entry {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  background: var(--brand-soft);
-  border-color: var(--brand-border);
-}
-
-.report-entry .card-desc {
-  display: block;
-  margin-top: 6rpx;
-}
-
-.entry-arrow {
+.hero-change {
   margin-left: 16rpx;
-  font-size: 40rpx;
+  padding: 4rpx 14rpx;
+  border-radius: 999rpx;
+  font-size: 23rpx;
+  font-weight: 700;
+}
+
+.hero-change.down {
+  background: var(--brand-soft);
   color: var(--brand-dark);
 }
 
-.card-head {
+.hero-change.up {
+  background: var(--amber-soft);
+  color: var(--amber);
+}
+
+.hero-btn {
+  margin-top: 8rpx;
+}
+
+.btn-text {
+  margin-left: 8rpx;
+}
+
+.goal {
+  margin-top: 36rpx;
+}
+
+.goal-track {
+  position: relative;
+  height: 16rpx;
+  border-radius: 16rpx;
+  background: var(--bg-muted);
+}
+
+.goal-fill {
+  height: 100%;
+  border-radius: 16rpx;
+  background: var(--brand-grad);
+}
+
+.goal-pin {
+  position: absolute;
+  top: 50%;
+  width: 32rpx;
+  height: 32rpx;
+  margin: -16rpx 0 0 -16rpx;
+  border: 6rpx solid #ffffff;
+  border-radius: 50%;
+  background: var(--brand);
+  box-shadow: 0 4rpx 12rpx rgba(13, 148, 136, 0.35);
+  box-sizing: border-box;
+}
+
+.goal-labels {
   display: flex;
-  align-items: center;
   justify-content: space-between;
-  margin-bottom: 16rpx;
-}
-
-.btn-mini {
-  margin: 0;
-  padding: 0 28rpx;
-  height: 56rpx;
-  line-height: 56rpx;
-  font-size: 24rpx;
-}
-
-.summary {
-  display: flex;
-  justify-content: space-between;
-  margin-bottom: 24rpx;
-}
-
-.summary-item {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  flex: 1;
-}
-
-.summary-label {
+  margin-top: 16rpx;
   font-size: 22rpx;
   color: var(--ink-3);
 }
 
-.summary-value {
-  margin-top: 6rpx;
-  font-size: 30rpx;
+.goal-left {
   font-weight: 700;
-}
-
-.summary-sub {
-  margin-top: 4rpx;
-  font-size: 21rpx;
-  color: var(--ink-3);
-}
-
-.summary-sub.down {
   color: var(--brand-dark);
 }
 
-.summary-sub.up {
-  color: var(--blue);
+/* 趋势图 */
+.card-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  margin-bottom: 24rpx;
+}
+
+.card-sub {
+  font-size: 22rpx;
+  color: var(--ink-3);
 }
 
 .chart {
@@ -726,7 +837,6 @@ onShow(async () => {
   position: relative;
   width: 540rpx;
   height: 240rpx;
-  border-left: 1px solid var(--line);
   border-bottom: 1px solid var(--line);
 }
 
@@ -734,31 +844,32 @@ onShow(async () => {
   position: absolute;
   left: 0;
   right: 0;
-  border-top: 1px dashed var(--amber);
+  border-top: 2rpx dashed var(--brand-border);
 }
 
 .chart-target-label {
   position: absolute;
   right: 0;
-  top: -30rpx;
+  top: -32rpx;
   font-size: 19rpx;
-  color: var(--amber);
+  color: var(--brand);
 }
 
 .chart-line {
   position: absolute;
-  height: 4rpx;
+  height: 5rpx;
   margin-top: -2rpx;
+  border-radius: 5rpx;
   background: var(--brand);
   transform-origin: 0 50%;
 }
 
 .chart-dot {
   position: absolute;
-  width: 14rpx;
-  height: 14rpx;
-  margin-left: -7rpx;
-  margin-top: -7rpx;
+  width: 16rpx;
+  height: 16rpx;
+  margin-left: -8rpx;
+  margin-top: -8rpx;
   border-radius: 50%;
   background: var(--bg-card);
   border: 4rpx solid var(--brand);
@@ -774,171 +885,206 @@ onShow(async () => {
   color: var(--ink-3);
 }
 
-.chart-hint {
+/* 报告入口 */
+.report {
+  display: flex;
+  align-items: center;
+  gap: 24rpx;
+}
+
+.report-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 88rpx;
+  height: 88rpx;
+  border-radius: 28rpx;
+  background: var(--brand-grad);
+}
+
+.report-info {
+  flex: 1;
+}
+
+.report-title {
   display: block;
-  margin-top: 12rpx;
-  font-size: 21rpx;
+  font-size: 30rpx;
+  font-weight: 700;
+}
+
+.report-desc {
+  display: block;
+  margin-top: 2rpx;
+  font-size: 23rpx;
   color: var(--ink-3);
 }
 
+/* 代谢基线 */
 .tiles {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  margin-top: 16rpx;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 20rpx;
 }
 
 .tile {
   display: flex;
   flex-direction: column;
-  width: 48.5%;
-  margin-bottom: 16rpx;
-  padding: 20rpx;
-  border-radius: var(--r-md);
-  background: var(--bg-subtle);
-  box-sizing: border-box;
+  padding: 26rpx 28rpx;
+  border-radius: var(--r-xl);
+  background: var(--bg-card);
+  box-shadow: var(--shadow-card);
 }
 
 .tile-k {
-  font-size: 21rpx;
+  font-size: 23rpx;
   color: var(--ink-3);
 }
 
 .tile-v {
   margin-top: 6rpx;
-  font-size: 30rpx;
-  font-weight: 700;
+  font-size: 44rpx;
+  color: var(--ink-1);
+}
+
+.tile-v.warn {
+  color: var(--amber);
 }
 
 .tile-s {
   margin-top: 4rpx;
-  font-size: 20rpx;
-  color: var(--ink-2);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: 21rpx;
+  color: var(--ink-3);
 }
 
-.log-row {
+/* 最近记录 */
+.logs {
+  padding: 8rpx 32rpx;
+}
+
+.log {
   display: flex;
   align-items: center;
-  padding: 18rpx 0;
-  border-top: 1px solid var(--line);
-  font-size: 24rpx;
+  height: 88rpx;
+  border-bottom: 1px solid var(--line);
 }
 
-.log-row:first-of-type {
-  margin-top: 12rpx;
+.log:last-child {
+  border-bottom: none;
 }
 
 .log-date {
-  width: 190rpx;
+  width: 120rpx;
+  font-size: 26rpx;
   color: var(--ink-2);
-}
-
-.log-weight {
-  width: 140rpx;
-  font-weight: 700;
 }
 
 .log-extra {
   flex: 1;
-  text-align: right;
   font-size: 22rpx;
   color: var(--ink-3);
 }
 
-.form-hint {
-  display: block;
-  margin: -8rpx 8rpx 8rpx;
-  font-size: 21rpx;
-  line-height: 1.5;
+.log-weight {
+  font-size: 22rpx;
   color: var(--ink-3);
 }
 
-.injury-notice {
-  margin-top: 20rpx;
-  padding: 18rpx 20rpx;
-  border-radius: var(--r-md);
-  background: var(--amber-soft);
-  font-size: 23rpx;
-  line-height: 1.6;
-  color: var(--amber);
+.log-weight .num {
+  font-size: 32rpx;
+  color: var(--ink-1);
 }
 
+/* 档案表单 */
 .form {
-  padding-top: 6rpx;
-  padding-bottom: 6rpx;
+  padding: 4rpx 32rpx;
 }
 
-.row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  min-height: 92rpx;
-  border-top: 1px solid var(--line);
+.form-head {
+  margin-top: 40rpx;
 }
 
-.form > .row:first-child,
-.form > picker:first-child .row {
-  border-top: none;
+.seg-mini {
+  width: 200rpx;
+  padding: 4rpx;
 }
 
-.row-label {
-  font-size: 27rpx;
-  color: var(--ink-2);
+.seg-mini .seg-item {
+  height: 56rpx;
+  font-size: 25rpx;
 }
 
-.row-value {
-  font-size: 27rpx;
-  font-weight: 600;
+.list-value {
+  max-width: 400rpx;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
-.row-input {
-  flex: 1;
-  margin-left: 24rpx;
-  text-align: right;
-  font-size: 27rpx;
-  font-weight: 600;
+.list-unit {
+  width: 48rpx;
+}
+
+.injury-note {
+  margin-top: 24rpx;
 }
 
 .submit {
+  margin-top: 40rpx;
+}
+
+.center-hint {
+  text-align: center;
+}
+
+/* 记录体重弹层 */
+.weigh {
+  display: flex;
+  align-items: baseline;
+  justify-content: center;
+  padding: 24rpx 0 32rpx;
+}
+
+.weigh-input {
+  width: 240rpx;
+  height: 120rpx;
+  background: transparent;
+  text-align: center;
+  font-size: 96rpx;
+  color: var(--ink-1);
+}
+
+.weigh-unit {
+  font-size: 32rpx;
+  font-weight: 600;
+  color: var(--ink-2);
+}
+
+.card-flat {
+  padding: 0 28rpx;
+  border-radius: var(--r-lg);
+  background: var(--bg-subtle);
+}
+
+.optional {
+  margin-left: 8rpx;
+  font-size: 22rpx;
+  color: var(--ink-3);
+}
+
+.weigh-btn {
   margin-top: 32rpx;
 }
 
-.mask {
-  position: fixed;
-  left: 0;
-  right: 0;
-  top: var(--window-top, 0px);
-  bottom: var(--window-bottom, 0px);
-  z-index: 100;
-  background: rgba(15, 23, 42, 0.45);
-  display: flex;
-  flex-direction: column;
-  justify-content: flex-end;
+/* 加载骨架 */
+.sk-hero {
+  height: 300rpx;
+  margin-bottom: 24rpx;
 }
 
-.sheet {
-  background: var(--bg-card);
-  border-radius: var(--r-xl) var(--r-xl) 0 0;
-  padding: 28rpx 32rpx 40rpx;
-}
-
-.sheet-head {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: 8rpx;
-}
-
-.sheet-close {
-  font-size: 24rpx;
-  color: var(--ink-3);
-}
-
-.sheet-hint {
-  display: block;
-  margin-top: 12rpx;
-  font-size: 22rpx;
-  line-height: 1.5;
-  color: var(--ink-3);
+.sk-chart {
+  height: 360rpx;
 }
 </style>

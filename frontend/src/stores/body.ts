@@ -25,7 +25,16 @@ export const useBodyStore = defineStore('body', {
     /** 已确认用户还没有建档（后端返回 3001）. */
     missingProfile: false,
     loading: false,
+    /** 其它页面请求打开记录体重弹层（如今日页的体重格子），身体页显示时消费. */
+    weightSheetRequested: false,
   }),
+  getters: {
+    /** 今天是否已经记录过体重：只比较后端给出的日期. */
+    weighedToday: (state): boolean => {
+      const records = state.trend?.records ?? []
+      return records.length > 0 && records[records.length - 1].date === state.trend?.today
+    },
+  },
   actions: {
     async refresh(): Promise<void> {
       this.loading = true
