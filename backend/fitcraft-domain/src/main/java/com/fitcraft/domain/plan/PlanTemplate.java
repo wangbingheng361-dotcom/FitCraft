@@ -9,7 +9,7 @@ import lombok.Getter;
 /**
  * 内置方案：运营维护的「练 + 吃」完整周期方案，用户侧只读，启用时复制为用户自己的方案.
  *
- * <p>数据来自迁移脚本（原型 {@code data.js#BUILTIN_PLANS}）；{@code builder()} 只供仓储重建.
+ * <p>数据来自迁移脚本，下架版本保留原分周说明；{@code builder()} 只供仓储重建.
  *
  * @author wbh.
  * @since 2026/12/16 21:59:40.
@@ -28,7 +28,7 @@ public final class PlanTemplate {
   /** 方案名称. */
   private final String name;
 
-  /** 卡片角标，如 推荐首选. */
+  /** 课程特色，不代表个性化推荐. */
   private final String tag;
 
   /** 适合人群说明. */
@@ -36,6 +36,12 @@ public final class PlanTemplate {
 
   /** 方案简介. */
   private final String summary;
+
+  /** 训练前需要准备的器材与场地. */
+  private final String equipment;
+
+  /** 结合执行场景的日常饮食建议. */
+  private final String nutritionTip;
 
   /** 训练强度. */
   private final Intensity intensity;

@@ -13,6 +13,7 @@ import com.fitcraft.domain.plan.PlanSettings;
 import com.fitcraft.domain.plan.PlanTemplate;
 import com.fitcraft.domain.plan.PrepGroup;
 import com.fitcraft.domain.plan.PrepItem;
+import com.fitcraft.domain.plan.TemplateAssessment;
 import com.fitcraft.domain.plan.UserPlan;
 import com.fitcraft.domain.plan.WeeklySchedule;
 import com.fitcraft.domain.training.WorkoutType;
@@ -47,6 +48,7 @@ public interface PlanAssembler {
   @Mapping(target = "goalLabel", source = "goal.label")
   @Mapping(target = "dietStrategyLabel", source = "dietStrategy.label")
   @Mapping(target = "schedule", source = "schedule.days")
+  @Mapping(target = "durationLabel", expression = "java(settings.schedule().durationLabel())")
   @Mapping(target = "trainingDays", expression = "java(settings.schedule().trainingDayCount())")
   PlanSettingsVo toVo(PlanSettings settings);
 
@@ -62,18 +64,15 @@ public interface PlanAssembler {
    * 内置方案转视图.
    *
    * @param template 内置方案.
+   * @param assessment 当前用户的评估结果，未建档时为空.
+   * @param preview 标准状态下的一周每日目标.
    * @return 方案视图.
    */
-  @Mapping(target = "intensityLabel", source = "intensity.label")
-  PlanTemplateVo toVo(PlanTemplate template);
-
-  /**
-   * 批量转换内置方案.
-   *
-   * @param templates 内置方案.
-   * @return 方案视图列表.
-   */
-  List<PlanTemplateVo> toTemplateVos(List<PlanTemplate> templates);
+  @Mapping(target = "intensityLabel", source = "template.intensity.label")
+  @Mapping(target = "assessment", source = "assessment")
+  @Mapping(target = "preview", source = "preview")
+  PlanTemplateVo toTemplateVo(
+      PlanTemplate template, TemplateAssessment assessment, List<DayTargets> preview);
 
   /**
    * 安全把关结果转视图.

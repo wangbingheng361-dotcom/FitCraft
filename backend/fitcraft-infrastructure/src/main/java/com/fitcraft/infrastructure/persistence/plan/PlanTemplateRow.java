@@ -40,6 +40,12 @@ public class PlanTemplateRow {
   /** 方案简介. */
   private String summary;
 
+  /** 训练器材与场地. */
+  private String equipment;
+
+  /** 日常饮食建议. */
+  private String nutritionTip;
+
   /** 训练强度. */
   private Intensity intensity;
 

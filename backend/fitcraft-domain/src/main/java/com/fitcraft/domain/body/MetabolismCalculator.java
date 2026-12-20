@@ -55,7 +55,7 @@ public final class MetabolismCalculator {
     BodyMeasurement measurement = profile.getMeasurement();
     Gender gender = info.gender();
     BigDecimal heightSquare = heightSquareMeters(info.heightCm());
-    BigDecimal bmi = measurement.weightKg().divide(heightSquare, ONE_DECIMAL, RoundingMode.HALF_UP);
+    BigDecimal bmi = bmi(measurement.weightKg(), heightSquare);
     int bmr = basalMetabolicRate(info, measurement.weightKg(), currentYear);
     BigDecimal waistHipRatio = waistHipRatio(measurement);
     return BodyMetrics.builder()
@@ -77,12 +77,34 @@ public final class MetabolismCalculator {
   }
 
   /**
+   * 用与当前测量相同的精度判断目标体重对应的成人 BMI 分级.
+   *
+   * @param profile 含身高与目标体重的档案.
+   * @return 目标体重的 BMI 分级.
+   */
+  public static BmiLevel targetBmiLevel(BodyProfile profile) {
+    BigDecimal square = heightSquareMeters(profile.getPersonalInfo().heightCm());
+    return BmiLevel.of(bmi(profile.getTargetWeightKg(), square));
+  }
+
+  /**
+   * 计算体质指数，当前体重与目标体重统一舍入后再分级.
+   *
+   * @param weightKg 体重，单位 kg.
+   * @param heightSquare 身高平方，单位 m².
+   * @return BMI，保留一位小数.
+   */
+  private static BigDecimal bmi(BigDecimal weightKg, BigDecimal heightSquare) {
+    return weightKg.divide(heightSquare, ONE_DECIMAL, RoundingMode.HALF_UP);
+  }
+
+  /**
    * 计算身高的平方.
    *
    * @param heightCm 身高，单位 cm.
    * @return 身高平方，单位 m².
    */
-  private BigDecimal heightSquareMeters(BigDecimal heightCm) {
+  private static BigDecimal heightSquareMeters(BigDecimal heightCm) {
     BigDecimal heightM = heightCm.divide(CM_PER_METER, HEIGHT_SQUARE_SCALE, RoundingMode.HALF_UP);
     return heightM.multiply(heightM);
   }

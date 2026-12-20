@@ -17,6 +17,16 @@ import org.junit.jupiter.api.Test;
  */
 class PlanSettingsTest {
 
+  /** 维持目标固定采用每日均衡，避免沿用减脂方案的休息日额外缺口. */
+  @Test
+  void constructor_maintenance_clearsDeficitAndCycle() {
+    PlanSettings settings = PlanFixtures.gentleCut().toBuilder().goal(PlanGoal.MAINTAIN).build();
+
+    assertThat(settings.deficitKcal()).isZero();
+    assertThat(settings.weeklyRateKg()).isZero();
+    assertThat(settings.dietStrategy()).isEqualTo(DietStrategy.STEADY);
+  }
+
   /** 减脂缺口低于 150 kcal 时拒绝，提示语带字段名与范围. */
   @Test
   void create_fatLossDeficitTooSmall_throwsWithRange() {

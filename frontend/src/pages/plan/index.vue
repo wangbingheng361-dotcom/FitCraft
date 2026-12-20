@@ -1,6 +1,15 @@
 <script setup lang="ts">
 import { computed, reactive, ref } from 'vue'
 import { onShow } from '@dcloudio/uni-app'
+import PlanLibrary from './PlanLibrary.vue'
+import CoverArt from './CoverArt.vue'
+import WeekStrip from './WeekStrip.vue'
+import RoutinePanel from './RoutinePanel.vue'
+import MealPanel from './MealPanel.vue'
+import PhaseList from './PhaseList.vue'
+import ScheduleEditor from './ScheduleEditor.vue'
+import ProgressRing from '@/components/ProgressRing.vue'
+import type { IconName } from '@/constants/icons'
 import { BodyErrorCode } from '@/api/body'
 import { ApiError } from '@/api/http'
 import {
@@ -34,8 +43,6 @@ import {
   DIET_STRATEGY_OPTIONS,
   PLAN_GOAL_OPTIONS,
   WEEKDAY_LABELS,
-  WORKOUT_OPTIONS,
-  WORKOUT_SHORT_LABELS,
 } from '@/constants/labels'
 import AppIcon from '@/components/AppIcon.vue'
 import BottomSheet from '@/components/BottomSheet.vue'
@@ -46,13 +53,16 @@ import { showError } from '@/utils/feedback'
 /**
  * 方案中心：当前执行（阶段、一周练吃日历、备餐清单）、方案库、自定义方案把关。
  * 目标热量、餐单克重与安全把关都由后端领域层计算，页面只负责展示和收集参数。
- * 当前执行页以周进度和一周日历为主，阶段说明、备餐清单收进横滑卡片和弹层。
+ * 当前执行页以周进度和一周日历为主，阶段说明、备餐清单收进弹层。
  */
 
 type Segment = 'active' | 'library' | 'custom'
 
-interface PickerChange {
-  detail: { value: number | string }
+const GOAL_ICONS: Record<PlanGoal, IconName> = {
+  MAINTAIN: 'leaf',
+  FAT_LOSS: 'flame',
+  RECOMP: 'target',
+  MUSCLE_GAIN: 'dumbbell',
 }
 
 /** 自定义编辑器的表单；数字先按字符串收集，提交前只检查格式，范围以后端提示为准. */
@@ -87,7 +97,6 @@ const STATUS_TONES: Record<PlanCheckVo['status'], string> = {
 }
 
 const DAY_ORDER = Object.keys(WEEKDAY_LABELS) as DayOfWeek[]
-const WEEKDAYS = Object.values(WEEKDAY_LABELS)
 
 const ISSUE_TONES: Record<IssueLevel, string> = {
   RED: 'var(--red)',
@@ -108,7 +117,10 @@ const prepList = ref<PrepGroupVo[]>([])
 const selectedDay = ref(0)
 const templates = ref<PlanTemplateVo[]>([])
 const routines = ref<WorkoutRoutineVo[]>([])
-const prepSheet = ref(false)
+const panel = ref<'' | 'phases' | 'manage' | 'prep' | 'strategy' | 'check'>('')
+const weekWorkouts = computed(() => weekMenu.value.map((day) => day.workout.type))
+/** 只记录当前清单上的临时勾选，清单内容变化后清空。 */
+const checkedFoods = ref<string[]>([])
 
 const form = reactive<CustomForm>({
   goal: 'FAT_LOSS',
@@ -138,6 +150,9 @@ const currentPhase = computed(
 const emptyMealText = computed(() =>
   activePlan.value?.settings.dietStrategy === 'FASTING_16_8' ? '断食窗口外' : '本餐不安排',
 )
+const strategyName = computed(() =>
+  DIET_STRATEGY_OPTIONS.find((item) => item.value === form.dietStrategy)?.label,
+)
 const isFatLoss = computed(() => form.goal === 'FAT_LOSS')
 const checkStale = computed(
   () => checkResult.value !== null && checkedSnapshot.value !== JSON.stringify(form),
@@ -159,10 +174,12 @@ async function loadAll(): Promise<void> {
       listWorkoutRoutines(),
     ])
     templates.value = templateList
+    missingProfile.value = templateList.length > 0 && templateList[0].assessment === null
     routines.value = routineList
     await loadActive()
     if (!formTouched.value) {
-      fillForm(activePlan.value?.settings ?? templates.value[0]?.settings)
+      const defaultPlan = templateList.find((item) => item.settings.goal === form.goal)
+      fillForm(activePlan.value?.settings ?? defaultPlan?.settings)
     }
   } catch (error) {
     failed.value = true
@@ -177,8 +194,13 @@ async function loadActive(): Promise<void> {
   try {
     const plan = await getActivePlan()
     const [menu, prep] = await Promise.all([getWeekMenu(), getPrepList()])
+    const planChanged = activePlan.value?.templateCode !== plan.templateCode ||
+      activePlan.value?.startDate !== plan.startDate || activePlan.value?.currentWeek !== plan.currentWeek
     activePlan.value = plan
     weekMenu.value = menu
+    if (planChanged || JSON.stringify(prepList.value) !== JSON.stringify(prep)) {
+      checkedFoods.value = []
+    }
     prepList.value = prep
     missingProfile.value = false
     selectedDay.value = Math.max(0, DAY_ORDER.indexOf(plan.todayDayOfWeek))
@@ -203,8 +225,10 @@ function fillForm(settings: PlanSettingsVo | undefined): void {
   }
   form.goal = settings.goal
   form.dietStrategy = settings.dietStrategy
-  form.deficitKcal = String(settings.deficitKcal)
-  form.weeklyRateKg = String(settings.weeklyRateKg)
+  if (settings.goal === 'FAT_LOSS') {
+    form.deficitKcal = String(settings.deficitKcal)
+    form.weeklyRateKg = String(settings.weeklyRateKg)
+  }
   form.sessionMinutes = String(settings.sessionMinutes)
   form.schedule = [...settings.schedule]
 }
@@ -215,49 +239,65 @@ function markTouched(): void {
 
 function selectGoal(goal: PlanGoal): void {
   form.goal = goal
+  if (goal === 'MAINTAIN') {
+    form.dietStrategy = 'STEADY'
+  }
   markTouched()
+}
+
+function openStrategy(): void {
+  if (form.goal !== 'MAINTAIN') {
+    panel.value = 'strategy'
+  }
 }
 
 function selectStrategy(strategy: DietStrategy): void {
   form.dietStrategy = strategy
+  panel.value = ''
   markTouched()
 }
 
-function onScheduleChange(dayIndex: number, e: PickerChange): void {
-  form.schedule[dayIndex] = WORKOUT_OPTIONS[Number(e.detail.value)].value
+function saveSchedule(days: WorkoutType[]): void {
+  form.schedule = days
   markTouched()
-}
-
-function workoutIndex(type: WorkoutType): number {
-  return WORKOUT_OPTIONS.findIndex((option) => option.value === type)
 }
 
 /** 只做必填与数字格式检查；取值范围由后端返回提示. */
 function buildCmd(): CustomPlanCmd | null {
-  const numbers = [form.deficitKcal, form.weeklyRateKg, form.sessionMinutes]
+  const numbers = isFatLoss.value
+    ? [form.deficitKcal, form.weeklyRateKg, form.sessionMinutes]
+    : [form.sessionMinutes]
   if (numbers.some((value) => value.trim() === '' || Number.isNaN(Number(value)))) {
-    uni.showToast({ title: '请填写热量缺口、每周减重和单次时长的数字', icon: 'none' })
+    uni.showToast({ title: '请用数字填写所有可调参数', icon: 'none' })
     return null
   }
   return {
     goal: form.goal,
     dietStrategy: form.dietStrategy,
-    deficitKcal: Math.round(Number(form.deficitKcal)),
-    weeklyRateKg: Number(form.weeklyRateKg),
+    // 非减脂目标也需要传这两个字段，实际值由后端预设。
+    deficitKcal: isFatLoss.value ? Math.round(Number(form.deficitKcal)) : 0,
+    weeklyRateKg: isFatLoss.value ? Number(form.weeklyRateKg) : 0,
     sessionMinutes: Math.round(Number(form.sessionMinutes)),
     schedule: [...form.schedule],
   }
 }
 
 async function runCheck(): Promise<void> {
+  if (busy.value) {
+    return
+  }
   const cmd = buildCmd()
   if (!cmd) {
     return
   }
   busy.value = true
   try {
+    const snapshot = JSON.stringify(form)
     checkResult.value = await checkCustomPlan(cmd)
-    checkedSnapshot.value = JSON.stringify(form)
+    checkedSnapshot.value = snapshot
+    if (segment.value === 'custom' && (panel.value === '' || panel.value === 'check')) {
+      panel.value = 'check'
+    }
   } catch (error) {
     handlePlanError(error)
   } finally {
@@ -276,7 +316,7 @@ async function applySuggestion(): Promise<void> {
 
 async function activateCustom(): Promise<void> {
   const cmd = buildCmd()
-  if (!cmd || !(await confirmSwitch('我的自定义方案'))) {
+  if (!cmd || !canActivateCustom.value || !(await confirmSwitch('我的自定义方案'))) {
     return
   }
   await activate(() => activateCustomPlan(cmd))
@@ -294,9 +334,11 @@ async function activate(call: () => Promise<ActivePlanVo>): Promise<void> {
   try {
     await call()
     uni.showToast({ title: '方案已启用', icon: 'success' })
-    segment.value = 'active'
+    switchTo('active')
     formTouched.value = false
+    checkResult.value = null
     await loadActive()
+    fillForm(activePlan.value?.settings)
   } catch (error) {
     handlePlanError(error)
   } finally {
@@ -334,6 +376,7 @@ async function confirmEndPlan(): Promise<void> {
   busy.value = true
   try {
     await endPlan()
+    panel.value = ''
     await loadActive()
   } catch (error) {
     showError(error)
@@ -358,15 +401,6 @@ function goBody(): void {
   uni.switchTab({ url: TAB_ROUTES.body })
 }
 
-function signed(value: number): string {
-  return value > 0 ? `+${value}` : String(value)
-}
-
-/** 周日历与排期格子只显示星期的最后一个字. */
-function weekChar(index: number): string {
-  return WEEKDAYS[index].slice(1)
-}
-
 /** 加减按钮：在输入框现有数字上加减一个步长. */
 function stepField(field: StepField, direction: 1 | -1): void {
   const { step, digits } = FIELD_STEPS[field]
@@ -376,26 +410,39 @@ function stepField(field: StepField, direction: 1 | -1): void {
   markTouched()
 }
 
-function itemsText(items: DayMenuVo['meals'][number]['items']): string {
-  return items.map((item) => `${item.foodName} ${item.grams}g`).join('、')
+function switchTo(next: Segment): void {
+  panel.value = ''
+  segment.value = next
+  uni.pageScrollTo({ scrollTop: 0, duration: 0 })
+}
+
+function toggleFood(code: string): void {
+  const index = checkedFoods.value.indexOf(code)
+  if (index === -1) {
+    checkedFoods.value.push(code)
+  } else {
+    checkedFoods.value.splice(index, 1)
+  }
 }
 </script>
 
 <template>
-  <view class="page">
-    <view class="seg top-seg">
-      <view
-        v-for="item in SEGMENTS"
-        :key="item.value"
-        class="seg-item"
-        :class="{ on: segment === item.value }"
-        @tap="segment = item.value"
-      >
-        {{ item.label }}
+  <view class="page plan-page">
+    <view class="switcher">
+      <view class="seg">
+        <view
+          v-for="item in SEGMENTS"
+          :key="item.value"
+          class="seg-item"
+          :class="{ on: segment === item.value }"
+          @tap="switchTo(item.value)"
+        >
+          {{ item.label }}
+        </view>
       </view>
     </view>
 
-    <view v-if="missingProfile && segment !== 'library'" class="card empty-state">
+    <view v-if="!failed && missingProfile && segment !== 'library'" class="card empty-state">
       <view class="empty-icon">
         <AppIcon name="user" :size="60" :color="PALETTE.brand" />
       </view>
@@ -410,259 +457,182 @@ function itemsText(items: DayMenuVo['meals'][number]['items']): string {
         <view class="skeleton sk-hero" />
         <view class="skeleton sk-week" />
       </view>
-<view v-else-if="failed" class="card empty-state">
-            <view class="empty-icon">
-              <AppIcon name="refresh" :size="56" :color="PALETTE.ink3" />
-            </view>
-            <text class="empty-title">没加载出来</text>
-            <text class="empty-desc">网络不太好，点一下再试</text>
-            <button class="btn btn-primary" @tap="loadAll">重试</button>
-          </view>
+      <view v-else-if="failed" class="card empty-state">
+        <view class="empty-icon">
+          <AppIcon name="refresh" :size="56" :color="PALETTE.ink3" />
+        </view>
+        <text class="empty-title">没加载出来</text>
+        <text class="empty-desc">网络不太好，点一下再试</text>
+        <button class="btn btn-primary" @tap="loadAll">重试</button>
+      </view>
       <view v-else-if="!activePlan" class="card empty-state">
         <view class="empty-icon">
           <AppIcon name="target" :size="60" :color="PALETTE.brand" />
         </view>
         <text class="empty-title">还没有执行中的方案</text>
         <text class="empty-desc">挑一套现成方案，或按自己的节奏定制</text>
-        <button class="btn btn-primary" @tap="segment = 'library'">去方案库</button>
-        <text class="empty-link" @tap="segment = 'custom'">自己定制</text>
+        <button class="btn btn-primary" @tap="switchTo('library')">去方案库</button>
+        <text class="empty-link" @tap="switchTo('custom')">自己定制</text>
       </view>
 
       <template v-else>
-        <view class="hero">
-          <text class="hero-k">执行中</text>
-          <text class="hero-name">{{ activePlan.name }}</text>
-          <view class="hero-weeks">
-            <view
-              v-for="phase in activePlan.phases"
-              :key="phase.week"
-              class="hero-week"
-              :class="{ done: phase.week < activePlan.currentWeek, now: phase.week === activePlan.currentWeek }"
-            />
+        <view class="hero" role="button" aria-label="查看阶段安排" @tap="panel = 'phases'">
+          <CoverArt :code="activePlan.templateCode" />
+          <view class="hero-copy">
+            <view class="hero-k">
+              <AppIcon name="target" :size="30" :color="PALETTE.planAccent" />
+              <text>{{ activePlan.settings.goalLabel }} · 每周 {{ activePlan.settings.trainingDays }} 练</text>
+            </view>
+            <text class="hero-name">{{ activePlan.name }}</text>
+            <text class="hero-meta">{{ activePlan.settings.dietStrategyLabel }} · {{ activePlan.settings.durationLabel }}</text>
+            <view class="hero-footer">
+              <text class="hero-progress">第 {{ activePlan.currentWeek }} / {{ activePlan.durationWeeks }} 周</text>
+              <text v-if="currentPhase">{{ currentPhase.title }}</text>
+              <AppIcon name="chevron-right" :size="26" :color="PALETTE.white" />
+            </view>
+            <view class="hero-weeks">
+              <view v-for="phase in activePlan.phases" :key="phase.week" class="hero-week"
+                :class="{ filled: phase.week <= activePlan.currentWeek }" />
+            </view>
           </view>
-          <view class="hero-progress">
-            <text class="hero-progress-main">第 {{ activePlan.currentWeek }}/{{ activePlan.durationWeeks }} 周</text>
-            <text v-if="currentPhase" class="hero-progress-sub">{{ currentPhase.title }}</text>
-          </view>
-          <view class="hero-chips">
-            <text class="hero-chip">{{ activePlan.settings.goalLabel }}</text>
-            <text class="hero-chip">{{ activePlan.settings.dietStrategyLabel }}</text>
-            <text class="hero-chip">每周 {{ activePlan.settings.trainingDays }} 练</text>
-            <text class="hero-chip">{{ activePlan.settings.sessionMinutes }} 分钟/次</text>
+          <view class="manage" role="button" aria-label="管理方案" @tap.stop="panel = 'manage'">
+            <AppIcon name="more" :size="40" :stroke="3.5" :color="PALETTE.white" />
           </view>
         </view>
 
-        <view v-if="activePlan.completed" class="note note-brand done-note">
+        <view v-if="activePlan.completed" class="note note-brand done-note" @tap="switchTo('library')">
           <AppIcon name="check" :size="30" :color="PALETTE.brand" />
           <text>本周期已完成，复测体重后可以启用下一套方案</text>
         </view>
 
-        <!-- 一周练吃日历 -->
-        <view class="section-head week-head">
-          <text class="section-title">这一周</text>
-        </view>
-        <view class="week">
-          <view
-            v-for="(day, index) in weekMenu"
-            :key="day.dayOfWeek"
-            class="week-day"
-            :class="{ on: index === selectedDay, train: day.trainingDay, today: index === todayIndex }"
-            @tap="selectedDay = index"
-          >
-            <text class="week-name">{{ index === todayIndex ? '今' : weekChar(index) }}</text>
-            <text class="week-workout">{{ day.workout.shortLabel }}</text>
-          </view>
-        </view>
-
-        <view v-if="selectedMenu" class="card day">
-          <view class="day-head">
-            <text class="day-title">{{ selectedMenu.workout.label }}</text>
-            <text class="tag" :class="{ 'tag-brand': selectedMenu.trainingDay }">{{ selectedMenu.dietTag }}</text>
-          </view>
-          <view class="stats">
-            <view class="stat">
-              <text class="stat-v num">{{ selectedMenu.targetKcal }}</text>
-              <text class="stat-k">目标 kcal</text>
-            </view>
-            <view class="stat">
-              <text class="stat-v num">{{ selectedMenu.plannedKcal }}</text>
-              <text class="stat-k">餐单 kcal</text>
-            </view>
-            <view class="stat">
-              <text class="stat-v num">{{ selectedMenu.workout.durationMinutes || '—' }}</text>
-              <text class="stat-k">训练分钟</text>
-            </view>
-          </view>
-
-          <view v-if="selectedRoutine && selectedMenu.workout.durationMinutes > 0" class="block">
-            <text class="block-title">训练动作</text>
-            <view v-for="(exercise, index) in selectedRoutine.exercises" :key="exercise.name" class="ex">
-              <text class="ex-no num">{{ index + 1 }}</text>
-              <text class="ex-name">{{ exercise.name }}</text>
-              <text v-if="exercise.replacedName" class="ex-flag">已替换</text>
-              <text class="ex-dose">{{ exercise.sets }}×{{ exercise.reps }}</text>
-            </view>
-          </view>
-
-          <view class="block">
-            <text class="block-title">餐单</text>
-            <view v-for="meal in selectedMenu.meals" :key="meal.slot" class="dish">
-              <view class="dish-head">
-                <text class="dish-slot">{{ meal.slotLabel }}</text>
-                <text class="dish-kcal">{{ meal.items.length ? `${meal.energyKcal} kcal` : emptyMealText }}</text>
-              </view>
-              <text v-if="meal.items.length" class="dish-items">{{ itemsText(meal.items) }}</text>
-            </view>
-          </view>
-        </view>
-
-        <!-- 分周阶段 -->
         <view class="section-head">
-          <text class="section-title">阶段安排</text>
-        </view>
-        <scroll-view scroll-x class="phases" :show-scrollbar="false">
-          <view class="phase-row">
-            <view
-              v-for="phase in activePlan.phases"
-              :key="phase.week"
-              class="phase"
-              :class="{ now: phase.week === activePlan.currentWeek }"
-            >
-              <text class="phase-week">第 {{ phase.week }} 周</text>
-              <text class="phase-title">{{ phase.title }}</text>
-              <text class="phase-desc">{{ phase.description }}</text>
-            </view>
+          <text class="section-title">本周安排</text>
+          <view v-if="selectedDay !== todayIndex" class="today-link" @tap="selectedDay = todayIndex">回到今天</view>
+          <view class="prep-link" @tap="panel = 'prep'">
+            <AppIcon name="list" :size="32" :color="PALETTE.brandDark" />
+            <text>备餐清单</text>
           </view>
-        </scroll-view>
+        </view>
+        <view class="card agenda">
+          <WeekStrip :days="weekWorkouts" :selected="selectedDay" :today="todayIndex" @pick="selectedDay = $event" />
+          <view v-if="selectedRoutine && selectedMenu" class="daily">
+            <RoutinePanel :routine="selectedRoutine" :day="selectedDay" :rest-label="selectedMenu.dietTag" />
+            <text v-if="selectedMenu.workout.durationMinutes" class="day-diet">{{ selectedMenu.dietTag }}</text>
+          </view>
+        </view>
 
-        <view class="card links">
-          <view class="list-row" @tap="prepSheet = true">
-            <view class="link-icon"><AppIcon name="list" :size="34" :color="PALETTE.brand" /></view>
-            <text class="list-label">一周备餐清单</text>
-            <AppIcon name="chevron-right" :size="30" :color="PALETTE.ink4" />
+        <MealPanel v-if="selectedMenu" :menu="selectedMenu" :empty-text="emptyMealText" />
+
+        <BottomSheet v-if="panel === 'phases'" title="阶段安排" @close="panel = ''">
+          <PhaseList :phases="activePlan.phases" :current="activePlan.currentWeek" />
+        </BottomSheet>
+        <BottomSheet v-if="panel === 'manage'" title="管理方案" @close="panel = ''">
+          <view class="list-row" @tap="panel = 'phases'">
+            <AppIcon name="calendar" :size="36" :color="PALETTE.brandDark" />
+            <text class="list-label">阶段安排</text>
+            <AppIcon name="chevron-right" :size="30" :color="PALETTE.ink3" />
           </view>
-          <view class="list-row" @tap="segment = 'library'">
-            <view class="link-icon"><AppIcon name="swap" :size="34" :color="PALETTE.brand" /></view>
+          <view class="list-row" @tap="switchTo('library')">
+            <AppIcon name="swap" :size="36" :color="PALETTE.brandDark" />
             <text class="list-label">换一套方案</text>
-            <AppIcon name="chevron-right" :size="30" :color="PALETTE.ink4" />
+            <AppIcon name="chevron-right" :size="30" :color="PALETTE.ink3" />
           </view>
-        </view>
-        <text class="end-link" @tap="confirmEndPlan">结束当前方案</text>
+          <button class="btn btn-danger btn-block end" :disabled="busy" @tap="confirmEndPlan">结束当前方案</button>
+        </BottomSheet>
       </template>
     </template>
 
     <!-- 方案库 -->
     <template v-else-if="segment === 'library'">
-<view v-if="failed && templates.length === 0" class="card empty-state">
-            <view class="empty-icon">
-              <AppIcon name="refresh" :size="56" :color="PALETTE.ink3" />
-            </view>
-            <text class="empty-title">没加载出来</text>
-            <text class="empty-desc">网络不太好，点一下再试</text>
-            <button class="btn btn-primary" @tap="loadAll">重试</button>
-          </view>
+      <view v-if="failed" class="card empty-state">
+        <text class="empty-title">没加载出来</text>
+        <button class="btn btn-primary" @tap="loadAll">重试</button>
+      </view>
       <view v-else-if="loading && templates.length === 0">
         <view class="skeleton sk-tpl" />
         <view class="skeleton sk-tpl" />
       </view>
-      <view v-for="template in templates" :key="template.code" class="card tpl">
-        <view class="tpl-head">
-          <text class="tpl-name">{{ template.name }}</text>
-          <text class="tag tag-brand">{{ template.tag }}</text>
-        </view>
-        <text class="tpl-for">{{ template.suitableFor }}</text>
-        <view class="stats tpl-stats">
-          <view class="stat">
-            <text class="stat-v num">{{ template.durationWeeks }}</text>
-            <text class="stat-k">周</text>
-          </view>
-          <view class="stat">
-            <text class="stat-v">{{ template.intensityLabel }}</text>
-            <text class="stat-k">强度</text>
-          </view>
-          <view class="stat">
-            <text class="stat-v num">{{ signed(-template.settings.deficitKcal) }}</text>
-            <text class="stat-k">kcal/天</text>
-          </view>
-          <view class="stat">
-            <text class="stat-v num">{{ template.settings.trainingDays }}</text>
-            <text class="stat-k">练/周</text>
-          </view>
-        </view>
-        <view class="mini-week">
-          <view
-            v-for="(type, index) in template.settings.schedule"
-            :key="index"
-            class="mini-day"
-            :class="{ rest: type === 'REST' || type === 'STRETCH' }"
-          >
-            <text class="mini-name">{{ weekChar(index) }}</text>
-            <text class="mini-type">{{ WORKOUT_SHORT_LABELS[type] }}</text>
-          </view>
-        </view>
-        <text class="tpl-summary">{{ template.summary }}</text>
-        <button
-          class="btn btn-block tpl-btn"
-          :class="activePlan?.templateCode === template.code ? 'btn-soft' : 'btn-primary'"
-          :disabled="busy || activePlan?.templateCode === template.code"
-          @tap="activateTemplate(template)"
-        >
-          {{ activePlan?.templateCode === template.code ? '执行中' : '启用这套方案' }}
-        </button>
+      <view v-else-if="!templates.length" class="card empty-state">
+        <text class="empty-title">暂时没有上架的方案</text>
+        <button class="btn btn-primary" @tap="switchTo('custom')">自己定制</button>
       </view>
+      <PlanLibrary
+        v-else
+        :templates="templates"
+        :routines="routines"
+        :active-code="activePlan?.templateCode"
+        :busy="busy || loading"
+        @activate="activateTemplate"
+        @profile="goBody"
+        @current="switchTo('active')"
+      />
     </template>
 
     <!-- 自定义 -->
+    <view v-else-if="failed" class="card empty-state">
+      <text class="empty-title">没加载出来</text>
+      <button class="btn btn-primary" @tap="loadAll">重试</button>
+    </view>
+    <view v-else-if="loading && !routines.length" class="skeleton sk-tpl" />
     <template v-else>
-      <view class="card">
-        <text class="field-label">目标</text>
-        <view class="chips">
+      <view class="card objectives">
+        <text class="card-title">训练目标</text>
+        <view class="goal-options">
           <view
             v-for="option in PLAN_GOAL_OPTIONS"
             :key="option.value"
-            class="chip"
-            :class="{ on: form.goal === option.value }"
+            class="goal"
+            :class="{ picked: form.goal === option.value }"
             @tap="selectGoal(option.value)"
           >
-            {{ option.label }}
+            <AppIcon :name="GOAL_ICONS[option.value]" :size="42"
+              :color="form.goal === option.value ? PALETTE.brandDark : PALETTE.ink2" />
+            <text>{{ option.label }}</text>
           </view>
         </view>
-        <text class="field-label field-gap">饮食策略</text>
-        <view class="chips">
+        <view class="strategy" @tap="openStrategy">
+          <text>饮食策略</text>
+          <text class="strategy-name">{{ strategyName }}</text>
+          <AppIcon v-if="form.goal !== 'MAINTAIN'" name="chevron-right" :size="28" :color="PALETTE.ink2" />
+        </view>
+        <BottomSheet v-if="panel === 'strategy'" title="饮食策略" @close="panel = ''">
           <view
             v-for="option in DIET_STRATEGY_OPTIONS"
             :key="option.value"
-            class="chip"
-            :class="{ on: form.dietStrategy === option.value }"
+            class="list-row strategy-option"
+            :class="{ chosen: form.dietStrategy === option.value }"
             @tap="selectStrategy(option.value)"
           >
-            {{ option.label }}
+            <text>{{ option.label }}</text>
+            <AppIcon v-if="form.dietStrategy === option.value" name="check" :size="36" :color="PALETTE.brand" />
           </view>
-        </view>
+        </BottomSheet>
       </view>
 
+      <ScheduleEditor :days="form.schedule" :routines="routines" @save="saveSchedule" />
+
       <view class="card steppers">
-        <view class="stepper" :class="{ disabled: !isFatLoss }">
+        <view v-if="isFatLoss" class="stepper">
           <text class="stepper-label">每日热量缺口</text>
           <view class="stepper-ctrl">
-            <view class="step-btn" @tap="isFatLoss && stepField('deficitKcal', -1)">
+            <view class="step-btn" @tap="stepField('deficitKcal', -1)">
               <AppIcon name="minus" :size="28" :color="PALETTE.ink1" :stroke="2.4" />
             </view>
-            <input v-model="form.deficitKcal" class="stepper-input num" type="number" :disabled="!isFatLoss" @input="markTouched" />
-            <view class="step-btn" @tap="isFatLoss && stepField('deficitKcal', 1)">
+            <input v-model="form.deficitKcal" class="stepper-input num" type="number" placeholder-class="input-ph" @input="markTouched" />
+            <view class="step-btn" @tap="stepField('deficitKcal', 1)">
               <AppIcon name="plus" :size="28" :color="PALETTE.ink1" :stroke="2.4" />
             </view>
           </view>
           <text class="stepper-unit">kcal</text>
         </view>
-        <view class="stepper" :class="{ disabled: !isFatLoss }">
+        <view v-if="isFatLoss" class="stepper">
           <text class="stepper-label">每周减重</text>
           <view class="stepper-ctrl">
-            <view class="step-btn" @tap="isFatLoss && stepField('weeklyRateKg', -1)">
+            <view class="step-btn" @tap="stepField('weeklyRateKg', -1)">
               <AppIcon name="minus" :size="28" :color="PALETTE.ink1" :stroke="2.4" />
             </view>
-            <input v-model="form.weeklyRateKg" class="stepper-input num" type="digit" :disabled="!isFatLoss" @input="markTouched" />
-            <view class="step-btn" @tap="isFatLoss && stepField('weeklyRateKg', 1)">
+            <input v-model="form.weeklyRateKg" class="stepper-input num" type="digit" placeholder-class="input-ph" @input="markTouched" />
+            <view class="step-btn" @tap="stepField('weeklyRateKg', 1)">
               <AppIcon name="plus" :size="28" :color="PALETTE.ink1" :stroke="2.4" />
             </view>
           </view>
@@ -674,52 +644,36 @@ function itemsText(items: DayMenuVo['meals'][number]['items']): string {
             <view class="step-btn" @tap="stepField('sessionMinutes', -1)">
               <AppIcon name="minus" :size="28" :color="PALETTE.ink1" :stroke="2.4" />
             </view>
-            <input v-model="form.sessionMinutes" class="stepper-input num" type="number" @input="markTouched" />
+            <input v-model="form.sessionMinutes" class="stepper-input num" type="number" placeholder-class="input-ph" @input="markTouched" />
             <view class="step-btn" @tap="stepField('sessionMinutes', 1)">
               <AppIcon name="plus" :size="28" :color="PALETTE.ink1" :stroke="2.4" />
             </view>
           </view>
           <text class="stepper-unit">分钟</text>
         </view>
-        <text v-if="!isFatLoss" class="hint">非减脂目标的热量按目标预设计算</text>
-      </view>
-
-      <view class="card">
-        <text class="field-label">每周排期 <text class="field-sub">点格子切换</text></text>
-        <view class="schedule">
-          <picker
-            v-for="(type, index) in form.schedule"
-            :key="index"
-            class="schedule-pick"
-            :range="WORKOUT_OPTIONS"
-            range-key="label"
-            :value="workoutIndex(type)"
-            @change="onScheduleChange(index, $event)"
-          >
-            <view class="sched" :class="{ rest: type === 'REST' || type === 'STRETCH' }">
-              <text class="sched-day">{{ weekChar(index) }}</text>
-              <text class="sched-type">{{ WORKOUT_SHORT_LABELS[type] }}</text>
-            </view>
-          </picker>
-        </view>
       </view>
 
       <button class="btn btn-primary btn-block check-btn" :disabled="busy" @tap="runCheck">
-        <AppIcon name="shield" :size="34" color="#ffffff" />
+        <AppIcon name="shield" :size="34" :color="PALETTE.white" />
         <text class="btn-text">{{ busy ? '把关中…' : '安全把关' }}</text>
       </button>
 
-      <template v-if="checkResult">
-        <view class="card result">
+      <BottomSheet v-if="panel === 'check' && checkResult" title="安全把关" footer @close="panel = ''">
+        <view class="result">
           <view class="result-head">
-            <view class="result-badge" :style="{ background: STATUS_TONES[checkResult.status] }">
-              <text class="result-score num">{{ checkResult.score }}</text>
-            </view>
+            <ProgressRing
+              :percent="checkResult.score"
+              :size="120"
+              :thickness="12"
+              :color="STATUS_TONES[checkResult.status]"
+            >
+              <text class="result-score num" :style="{ color: STATUS_TONES[checkResult.status] }">{{ checkResult.score }}</text>
+            </ProgressRing>
             <view class="result-main">
               <text class="result-status" :style="{ color: STATUS_TONES[checkResult.status] }">
                 {{ checkResult.statusLabel }}
               </text>
-              <text class="result-meta">预计 {{ checkResult.estimatedWeeks }} 周达成目标</text>
+              <text v-if="isFatLoss" class="result-meta">预计 {{ checkResult.estimatedWeeks }} 周达成目标</text>
             </view>
           </view>
           <view class="stats result-stats">
@@ -748,21 +702,34 @@ function itemsText(items: DayMenuVo['meals'][number]['items']): string {
             </view>
           </view>
         </view>
-        <view class="btn-row">
-          <button v-if="checkResult.status !== 'SAFE'" class="btn btn-soft" :disabled="busy" @tap="applySuggestion">
-            一键修正
-          </button>
-          <button class="btn btn-primary" :disabled="busy || !canActivateCustom" @tap="activateCustom">
-            启用
-          </button>
-        </view>
-      </template>
+        <template #footer>
+          <view class="btn-row">
+            <button v-if="checkStale" class="btn btn-primary" :disabled="busy" @tap="runCheck">重新把关</button>
+            <template v-else>
+              <button v-if="checkResult.status !== 'SAFE'" class="btn btn-soft" :disabled="busy" @tap="applySuggestion">
+                一键修正
+              </button>
+              <button class="btn btn-primary" :disabled="busy || !canActivateCustom" @tap="activateCustom">
+                启用方案
+              </button>
+            </template>
+          </view>
+        </template>
+      </BottomSheet>
     </template>
 
-    <BottomSheet v-if="prepSheet" title="一周备餐清单" @close="prepSheet = false">
+    <BottomSheet v-if="panel === 'prep'" title="一周备餐清单" @close="panel = ''">
+      <view class="prep-status">
+        <text>已备齐 {{ checkedFoods.length }} 项</text>
+        <text v-if="checkedFoods.length" @tap="checkedFoods = []">重置勾选</text>
+      </view>
       <view v-for="group in prepList" :key="group.category" class="prep-group">
         <text class="prep-title">{{ group.categoryLabel }}</text>
-        <view v-for="item in group.items" :key="item.foodCode" class="prep-item">
+        <view v-for="item in group.items" :key="item.foodCode" class="prep-item"
+          :class="{ packed: checkedFoods.includes(item.foodCode) }" @tap="toggleFood(item.foodCode)">
+          <view class="tick">
+            <AppIcon v-if="checkedFoods.includes(item.foodCode)" name="check" :size="24" :color="PALETTE.white" />
+          </view>
           <text class="prep-name">{{ item.foodName }}</text>
           <text class="prep-amount"><text class="num">{{ item.totalGrams }}</text>g</text>
           <text class="prep-times">{{ item.times }} 餐</text>
@@ -774,8 +741,49 @@ function itemsText(items: DayMenuVo['meals'][number]['items']): string {
 </template>
 
 <style scoped>
-.top-seg {
-  margin-bottom: 28rpx;
+/* #ifdef H5 */
+/* H5 的 rpx 达到宽屏阈值后停止放大，内容与封面也保持同一比例。 */
+.plan-page {
+  max-width: 686rpx;
+  margin: 0 auto;
+}
+.plan-page :deep(.sheet) {
+  align-self: center;
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 750rpx;
+  max-height: 100%;
+}
+.plan-page :deep(.sheet-static) {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.plan-page :deep(.sheet-body), .plan-page :deep(.detail) {
+  min-height: 0;
+}
+.plan-page :deep(.sheet-foot), .plan-page :deep(.tabs) {
+  flex-shrink: 0;
+}
+/* 在横屏矮窗口中由弹层整体承接纵向滚动。 */
+@media (min-aspect-ratio: 1/1) {
+  .plan-page :deep(.sheet) { overflow-y: auto; }
+  .plan-page :deep(.sheet-static), .plan-page :deep(.sheet-body) { flex-shrink: 0; }
+}
+/* #endif */
+.switcher {
+  position: sticky;
+  z-index: 5;
+  top: var(--window-top, 0rpx);
+  margin: -24rpx 0 0;
+  padding: 24rpx 0;
+  background: var(--bg-app);
+}
+.seg-item {
+  transition: color 0.16s, background 0.16s;
+}
+.seg-item.on {
+  color: var(--brand-dark);
 }
 
 .empty-link {
@@ -785,144 +793,97 @@ function itemsText(items: DayMenuVo['meals'][number]['items']): string {
   color: var(--brand-dark);
 }
 
-/* 执行中：头图 */
+/* 进度与操作浮在整张封面上，课表和餐单直接可见。 */
 .hero {
-  padding: 36rpx 32rpx 32rpx;
+  position: relative;
+  overflow: hidden;
+  margin-bottom: 30rpx;
   border-radius: var(--r-xl);
-  background: var(--brand-grad);
-  box-shadow: var(--shadow-float);
-  color: #ffffff;
+  color: var(--bg-card);
+  box-shadow: var(--shadow-card);
 }
-
-.hero-k {
-  font-size: 22rpx;
-  opacity: 0.8;
-}
-
-.hero-name {
-  display: block;
-  margin-top: 4rpx;
-  font-size: 40rpx;
-  font-weight: 800;
-}
-
-.hero-weeks {
-  display: flex;
-  gap: 10rpx;
-  margin-top: 28rpx;
-}
-
-.hero-week {
-  flex: 1;
-  height: 12rpx;
-  border-radius: 12rpx;
-  background: rgba(255, 255, 255, 0.25);
-}
-
-.hero-week.done {
-  background: rgba(255, 255, 255, 0.7);
-}
-
-.hero-week.now {
-  background: #ffffff;
-}
-
-.hero-progress {
-  display: flex;
-  align-items: baseline;
-  gap: 16rpx;
-  margin-top: 14rpx;
-}
-
-.hero-progress-main {
-  font-size: 28rpx;
-  font-weight: 700;
-}
-
-.hero-progress-sub {
-  font-size: 24rpx;
-  opacity: 0.85;
-}
-
-.hero-chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 12rpx;
-  margin-top: 24rpx;
-}
-
-.hero-chip {
-  padding: 6rpx 16rpx;
-  border-radius: 999rpx;
-  background: rgba(255, 255, 255, 0.18);
-  font-size: 22rpx;
-}
-
-.done-note {
-  margin-top: 24rpx;
-}
-
-/* 一周日历 */
-.week-head {
-  margin-top: 40rpx;
-}
-
-.week {
-  display: flex;
-  justify-content: space-between;
-  margin-bottom: 20rpx;
-}
-
-.week-day {
+.hero-copy {
+  position: relative;
   display: flex;
   flex-direction: column;
-  align-items: center;
-  width: 88rpx;
-  padding: 16rpx 0;
-  border-radius: 28rpx;
-  background: var(--bg-card);
+  padding: 30rpx 32rpx 28rpx;
+  min-height: 246rpx;
 }
-
-.week-day.train {
-  background: var(--brand-soft);
-}
-
-.week-name {
-  font-size: 22rpx;
-  color: var(--ink-3);
-}
-
-.week-day.today .week-name {
-  font-weight: 700;
-  color: var(--brand);
-}
-
-.week-workout {
-  margin-top: 6rpx;
-  font-size: 23rpx;
-  font-weight: 700;
-  color: var(--ink-1);
-}
-
-.week-day.on {
-  background: var(--ink-1);
-}
-
-.week-day.on .week-name,
-.week-day.on .week-workout {
-  color: #ffffff;
-}
-
-.day-head {
+.hero-k, .hero-footer, .manage, .prep-link, .hero-weeks {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  gap: 10rpx;
 }
-
-.day-title {
-  font-size: 32rpx;
+.hero-k {
+  color: var(--plan-accent);
+  font-weight: 600;
+  font-size: 24rpx;
+}
+.hero-name {
+  font-size: 44rpx;
+  font-weight: 800;
+  line-height: 1.25;
+  margin: 14rpx 0 6rpx;
+  width: 70%;
+  text-shadow: 0 2rpx 12rpx var(--plan-shade);
+}
+.hero-meta { font-size: 24rpx; }
+.hero-footer {
+  margin-top: auto;
+  padding-top: 22rpx;
+  font-size: 24rpx;
+}
+.hero-progress {
+  font-size: 26rpx;
   font-weight: 700;
+  margin-right: 8rpx;
 }
+.hero-weeks { margin-top: 16rpx; }
+.hero-week {
+  flex: 1;
+  height: 8rpx;
+  border-radius: 12rpx;
+  background: var(--plan-glass);
+}
+.filled { background: var(--plan-accent); }
+.manage {
+  position: absolute;
+  top: 20rpx;
+  right: 20rpx;
+  width: 66rpx;
+  height: 66rpx;
+  border-radius: 50%;
+  justify-content: center;
+  background: var(--plan-shade);
+}
+.done-note { margin-bottom: 24rpx; }
+.prep-link, .today-link {
+  font-size: 25rpx;
+  color: var(--brand-dark);
+  font-weight: 600;
+}
+.prep-link { margin-left: auto; padding: 10rpx 0; }
+.today-link {
+  padding: 6rpx 16rpx;
+  font-size: 22rpx;
+  background: var(--brand-soft);
+  border-radius: 32rpx;
+  margin-left: 16rpx;
+}
+.agenda { padding: 24rpx; }
+.daily {
+  border-top: 1rpx solid var(--line);
+  margin-top: 24rpx;
+  padding: 24rpx 4rpx 2rpx;
+}
+.day-diet {
+  display: block;
+  color: var(--ink-2);
+  font-size: 23rpx;
+  margin: 14rpx 0 0 104rpx;
+}
+.list-label { margin-left: 18rpx; }
+.end { margin-top: 32rpx; }
 
 .stats {
   display: flex;
@@ -940,7 +901,7 @@ function itemsText(items: DayMenuVo['meals'][number]['items']): string {
 }
 
 .stat + .stat {
-  border-left: 1px solid var(--line-strong);
+  border-left: 1rpx solid var(--line-strong);
 }
 
 .stat-v {
@@ -952,253 +913,46 @@ function itemsText(items: DayMenuVo['meals'][number]['items']): string {
 .stat-k {
   margin-top: 2rpx;
   font-size: 21rpx;
-  color: var(--ink-3);
-}
-
-.block {
-  margin-top: 28rpx;
-}
-
-.block-title {
-  display: block;
-  margin-bottom: 8rpx;
-  font-size: 24rpx;
-  font-weight: 700;
-  color: var(--ink-3);
-}
-
-.ex {
-  display: flex;
-  align-items: center;
-  gap: 16rpx;
-  height: 64rpx;
-}
-
-.ex-no {
-  width: 36rpx;
-  font-size: 24rpx;
-  color: var(--ink-3);
-}
-
-.ex-name {
-  flex: 1;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  font-size: 27rpx;
-}
-
-.ex-flag {
-  padding: 0 10rpx;
-  border-radius: 8rpx;
-  background: var(--amber-soft);
-  font-size: 20rpx;
-  color: var(--amber);
-}
-
-.ex-dose {
-  font-size: 23rpx;
-  color: var(--ink-3);
-}
-
-.dish {
-  padding: 14rpx 0;
-  border-bottom: 1px solid var(--line);
-}
-
-.dish:last-child {
-  border-bottom: none;
-}
-
-.dish-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
-
-.dish-slot {
-  font-size: 27rpx;
-  font-weight: 600;
-}
-
-.dish-kcal {
-  font-size: 23rpx;
-  color: var(--ink-3);
-}
-
-.dish-items {
-  display: block;
-  margin-top: 4rpx;
-  font-size: 23rpx;
-  line-height: 1.6;
   color: var(--ink-2);
-}
-
-/* 阶段 */
-.phases {
-  margin: 0 -32rpx 24rpx;
-  white-space: nowrap;
-}
-
-.phase-row {
-  display: inline-flex;
-  gap: 20rpx;
-  padding: 0 32rpx 8rpx;
-}
-
-.phase {
-  display: inline-flex;
-  flex-direction: column;
-  width: 280rpx;
-  padding: 24rpx;
-  border-radius: var(--r-xl);
-  background: var(--bg-card);
-  box-shadow: var(--shadow-card);
-  white-space: normal;
-}
-
-.phase.now {
-  background: var(--ink-1);
-}
-
-.phase-week {
-  font-size: 22rpx;
-  color: var(--ink-3);
-}
-
-.phase-title {
-  margin-top: 6rpx;
-  font-size: 29rpx;
-  font-weight: 700;
-  color: var(--ink-1);
-}
-
-.phase-desc {
-  margin-top: 8rpx;
-  font-size: 23rpx;
-  line-height: 1.5;
-  color: var(--ink-2);
-}
-
-.phase.now .phase-week,
-.phase.now .phase-desc {
-  color: rgba(255, 255, 255, 0.7);
-}
-
-.phase.now .phase-title {
-  color: #ffffff;
-}
-
-.links {
-  padding: 8rpx 28rpx;
-}
-
-.link-icon {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 64rpx;
-  height: 64rpx;
-  margin-right: 20rpx;
-  border-radius: 20rpx;
-  background: var(--brand-soft);
-}
-
-.end-link {
-  display: block;
-  margin-top: 24rpx;
-  text-align: center;
-  font-size: 25rpx;
-  color: var(--ink-3);
-}
-
-/* 方案库 */
-.tpl-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16rpx;
-}
-
-.tpl-name {
-  font-size: 34rpx;
-  font-weight: 800;
-}
-
-.tpl-for {
-  display: block;
-  margin-top: 6rpx;
-  font-size: 24rpx;
-  color: var(--ink-3);
-}
-
-.tpl-stats {
-  margin-top: 20rpx;
-}
-
-.mini-week {
-  display: flex;
-  gap: 8rpx;
-  margin-top: 20rpx;
-}
-
-.mini-day {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  padding: 10rpx 0;
-  border-radius: 16rpx;
-  background: var(--brand-soft);
-}
-
-.mini-day.rest {
-  background: var(--bg-subtle);
-}
-
-.mini-name {
-  font-size: 19rpx;
-  color: var(--ink-3);
-}
-
-.mini-type {
-  margin-top: 2rpx;
-  font-size: 21rpx;
-  font-weight: 600;
-  color: var(--ink-1);
-}
-
-.tpl-summary {
-  display: block;
-  margin-top: 20rpx;
-  font-size: 24rpx;
-  line-height: 1.6;
-  color: var(--ink-2);
-}
-
-.tpl-btn {
-  margin-top: 24rpx;
 }
 
 /* 自定义 */
-.field-label {
-  display: block;
-  margin-bottom: 16rpx;
-  font-size: 26rpx;
-  font-weight: 700;
-  color: var(--ink-1);
+.objectives { padding: 28rpx 28rpx 0; }
+.goal-options {
+  display: flex;
+  gap: 12rpx;
+  margin: 22rpx 0 8rpx;
 }
-
-.field-sub {
-  margin-left: 8rpx;
-  font-size: 22rpx;
-  font-weight: 400;
-  color: var(--ink-3);
+.goal {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  height: 138rpx;
+  gap: 12rpx;
+  font-size: 24rpx;
+  font-weight: 600;
+  border-radius: var(--r-md);
+  color: var(--ink-2);
+  background: var(--bg-subtle);
+  transition: color .18s, background .18s;
 }
-
-.field-gap {
-  margin-top: 32rpx;
+.picked {
+  color: var(--brand-dark);
+  background: var(--brand-soft);
+  box-shadow: inset 0 0 0 2rpx var(--brand);
 }
+.strategy {
+  display: flex;
+  align-items: center;
+  height: 96rpx;
+  gap: 8rpx;
+  font-size: 27rpx;
+}
+.strategy-name { margin-left: auto; color: var(--ink-2); }
+.strategy-option { justify-content: space-between; }
+.chosen { color: var(--brand-dark); font-weight: 650; }
 
 .steppers {
   padding: 12rpx 32rpx;
@@ -1207,16 +961,12 @@ function itemsText(items: DayMenuVo['meals'][number]['items']): string {
 .stepper {
   display: flex;
   align-items: center;
-  height: 112rpx;
-  border-bottom: 1px solid var(--line);
+  height: 104rpx;
+  border-bottom: 1rpx solid var(--line);
 }
 
 .stepper:last-of-type {
   border-bottom: none;
-}
-
-.stepper.disabled {
-  opacity: 0.4;
 }
 
 .stepper-label {
@@ -1234,11 +984,13 @@ function itemsText(items: DayMenuVo['meals'][number]['items']): string {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 60rpx;
-  height: 60rpx;
+  width: 72rpx;
+  height: 72rpx;
   border-radius: 50%;
   background: var(--bg-subtle);
 }
+
+.step-btn:active { background: var(--brand-border); }
 
 .stepper-input {
   width: 120rpx;
@@ -1253,40 +1005,7 @@ function itemsText(items: DayMenuVo['meals'][number]['items']): string {
   width: 64rpx;
   margin-left: 8rpx;
   font-size: 22rpx;
-  color: var(--ink-3);
-}
-
-.schedule {
-  display: flex;
-  gap: 8rpx;
-}
-
-.schedule-pick {
-  flex: 1;
-}
-
-.sched {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  padding: 16rpx 0;
-  border-radius: 20rpx;
-  background: var(--brand-soft);
-}
-
-.sched.rest {
-  background: var(--bg-subtle);
-}
-
-.sched-day {
-  font-size: 21rpx;
-  color: var(--ink-3);
-}
-
-.sched-type {
-  margin-top: 4rpx;
-  font-size: 23rpx;
-  font-weight: 700;
+  color: var(--ink-2);
 }
 
 .check-btn {
@@ -1303,19 +1022,7 @@ function itemsText(items: DayMenuVo['meals'][number]['items']): string {
   gap: 24rpx;
 }
 
-.result-badge {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 104rpx;
-  height: 104rpx;
-  border-radius: 32rpx;
-}
-
-.result-score {
-  font-size: 44rpx;
-  color: #ffffff;
-}
+.result-score { font-size: 44rpx; }
 
 .result-status {
   display: block;
@@ -1325,7 +1032,7 @@ function itemsText(items: DayMenuVo['meals'][number]['items']): string {
 
 .result-meta {
   font-size: 24rpx;
-  color: var(--ink-3);
+  color: var(--ink-2);
 }
 
 .result-stats {
@@ -1341,7 +1048,7 @@ function itemsText(items: DayMenuVo['meals'][number]['items']): string {
   align-items: flex-start;
   gap: 18rpx;
   padding: 20rpx 0;
-  border-bottom: 1px solid var(--line);
+  border-bottom: 1rpx solid var(--line);
 }
 
 .issue:last-child {
@@ -1376,6 +1083,32 @@ function itemsText(items: DayMenuVo['meals'][number]['items']): string {
 }
 
 /* 备餐清单 */
+.prep-status {
+  display: flex;
+  justify-content: space-between;
+  color: var(--brand-dark);
+  font-size: 25rpx;
+  font-weight: 600;
+  padding: 20rpx 0;
+}
+.tick {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 32rpx;
+  height: 32rpx;
+  margin-right: 20rpx;
+  border: 2rpx solid var(--ink-4);
+  border-radius: 50%;
+}
+.packed .tick {
+  background: var(--brand);
+  border-color: var(--brand);
+}
+.packed .prep-name {
+  text-decoration: line-through;
+  color: var(--ink-2);
+}
 .prep-group {
   margin-bottom: 20rpx;
 }
@@ -1385,14 +1118,14 @@ function itemsText(items: DayMenuVo['meals'][number]['items']): string {
   padding: 8rpx 0;
   font-size: 24rpx;
   font-weight: 700;
-  color: var(--ink-3);
+  color: var(--ink-2);
 }
 
 .prep-item {
   display: flex;
   align-items: center;
   height: 72rpx;
-  border-bottom: 1px solid var(--line);
+  border-bottom: 1rpx solid var(--line);
 }
 
 .prep-name {
@@ -1402,7 +1135,7 @@ function itemsText(items: DayMenuVo['meals'][number]['items']): string {
 
 .prep-amount {
   font-size: 22rpx;
-  color: var(--ink-3);
+  color: var(--ink-2);
 }
 
 .prep-amount .num {
@@ -1414,14 +1147,14 @@ function itemsText(items: DayMenuVo['meals'][number]['items']): string {
   width: 96rpx;
   text-align: right;
   font-size: 22rpx;
-  color: var(--ink-3);
+  color: var(--ink-2);
 }
 
 .prep-hint {
   display: block;
   padding: 8rpx 0 16rpx;
   font-size: 22rpx;
-  color: var(--ink-3);
+  color: var(--ink-2);
 }
 
 /* 加载骨架 */

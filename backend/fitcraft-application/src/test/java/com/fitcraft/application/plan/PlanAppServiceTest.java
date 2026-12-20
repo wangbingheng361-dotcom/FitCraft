@@ -12,6 +12,7 @@ import static org.mockito.Mockito.when;
 
 import com.fitcraft.application.body.BodyProfileAppService;
 import com.fitcraft.domain.plan.CheckStatus;
+import com.fitcraft.domain.plan.DayTargetCalculator;
 import com.fitcraft.domain.plan.PlanErrorCode;
 import com.fitcraft.domain.plan.PlanSafetyChecker;
 import com.fitcraft.domain.plan.PlanSelection;
@@ -20,7 +21,9 @@ import com.fitcraft.domain.plan.PlanTemplateRepository;
 import com.fitcraft.domain.plan.UserPlan;
 import com.fitcraft.domain.plan.UserPlanRepository;
 import com.fitcraft.domain.shared.BusinessException;
+import java.time.Clock;
 import java.time.DayOfWeek;
+import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -61,6 +64,80 @@ class PlanAppServiceTest {
             new PlanSafetyChecker(),
             new PlanAssemblerImpl(),
             CLOCK);
+  }
+
+  /** 未建档可以浏览阶段，但不生成个人预算或推荐. */
+  @Test
+  void listTemplates_missingProfile_browsesWithoutAssessment() {
+    when(bodyProfileAppService.findSnapshot(USER_ID)).thenReturn(Optional.empty());
+    when(planTemplateRepository.findEnabled()).thenReturn(List.of(PlanTestFixtures.gentleCut()));
+
+    PlanTemplateVo template = library().listTemplates(USER_ID).getFirst();
+
+    assertThat(template.assessment()).isNull();
+    assertThat(template.preview()).isEmpty();
+    assertThat(template.phases()).hasSize(2);
+  }
+
+  /** 一批方案只查一次档案，未通过把关的方案不展示不可执行的预算. */
+  @Test
+  void listTemplates_linWan_onlyPreviewsAllowedTemplates() {
+    when(bodyProfileAppService.findSnapshot(USER_ID))
+        .thenReturn(Optional.of(PlanTestFixtures.linWan()));
+    when(planTemplateRepository.findEnabled())
+        .thenReturn(List.of(PlanTestFixtures.gentleCut(), PlanTestFixtures.kneeSafe()));
+
+    List<PlanTemplateVo> templates = library().listTemplates(USER_ID);
+
+    verify(bodyProfileAppService).findSnapshot(USER_ID);
+    PlanTemplateVo allowed = templates.getFirst();
+    assertThat(allowed.settings().durationLabel()).isEqualTo("30–42 分钟");
+    assertThat(allowed.preview()).hasSize(7);
+    assertThat(allowed.preview().getFirst().targetKcal()).isEqualTo(1594);
+    assertThat(allowed.preview().getFirst().proteinG()).isEqualTo(101);
+    assertThat(allowed.preview().getLast().targetKcal()).isEqualTo(1364);
+    PlanTemplateVo blocked = templates.getLast();
+    assertThat(blocked.assessment().blockers()).singleElement().asString().contains("1334");
+    assertThat(blocked.preview()).isEmpty();
+  }
+
+  /** 即使跳过预览直接启用，成人方案也要重新判断适用年龄. */
+  @Test
+  void activateTemplate_minor_refusesBeforeSwitch() {
+    givenLinWan();
+    when(planTemplateRepository.findEnabledByCode("plan_gentle_cut"))
+        .thenReturn(Optional.of(PlanTestFixtures.gentleCut()));
+    Clock earlier =
+        Clock.fixed(
+            TODAY.minusYears(10).atStartOfDay(CLOCK.getZone()).toInstant(), CLOCK.getZone());
+    PlanAppService historical =
+        new PlanAppService(
+            bodyProfileAppService,
+            planTemplateRepository,
+            userPlanRepository,
+            new PlanSafetyChecker(),
+            new PlanAssemblerImpl(),
+            earlier);
+
+    assertThatThrownBy(() -> historical.activateTemplate(USER_ID, templateCmd("plan_gentle_cut")))
+        .isInstanceOf(BusinessException.class)
+        .hasMessageContaining("成人");
+    verify(userPlanRepository, never()).save(any());
+  }
+
+  /**
+   * 以相同的检查器和时钟搭配真实转换器测试方案预览.
+   *
+   * @return 方案库查询服务.
+   */
+  private PlanTemplateQueryService library() {
+    return new PlanTemplateQueryService(
+        planTemplateRepository,
+        new PlanAssemblerImpl(),
+        bodyProfileAppService,
+        new PlanSafetyChecker(),
+        new DayTargetCalculator(),
+        CLOCK);
   }
 
   /** 林晚启用温和减脂方案：首次启用新建用户方案，从今天的第 1 周开始. */

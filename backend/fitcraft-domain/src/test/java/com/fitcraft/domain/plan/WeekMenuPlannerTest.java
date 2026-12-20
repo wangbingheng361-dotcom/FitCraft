@@ -6,6 +6,7 @@ import static com.fitcraft.domain.plan.MealTemplateKind.REST_A;
 import static com.fitcraft.domain.plan.MealTemplateKind.REST_B;
 import static com.fitcraft.domain.plan.MealTemplateKind.TRAIN_A;
 import static com.fitcraft.domain.plan.MealTemplateKind.TRAIN_B;
+import static com.fitcraft.domain.plan.MealTemplateKind.TRAIN_C;
 import static com.fitcraft.domain.training.WorkoutType.CARDIO;
 import static com.fitcraft.domain.training.WorkoutType.CORE;
 import static com.fitcraft.domain.training.WorkoutType.LOWER;
@@ -97,14 +98,19 @@ class WeekMenuPlannerTest {
           new MealTemplateItem(MealSlot.LUNCH, "olive_oil", 6),
           new MealTemplateItem(MealSlot.DINNER, "broccoli", 150));
 
-  /** 5 套内置方案. */
+  /** 新旧两版内置方案. */
   private static final List<PlanSettings> BUILTIN_PLANS =
       List.of(
           PlanFixtures.gentleCut(),
           PlanFixtures.kneeSafe(),
           PlanFixtures.office30(),
           PlanFixtures.homeTone(),
-          PlanFixtures.leanBulk());
+          PlanFixtures.leanBulk(),
+          PlanFixtures.starter(),
+          PlanFixtures.shortCut(),
+          PlanFixtures.balancedCut(),
+          PlanFixtures.homeStrength(),
+          PlanFixtures.splitGain());
 
   /** 原型的 3 个示例人设. */
   private static final List<BodySnapshot> PERSONAS =
@@ -254,7 +260,20 @@ class WeekMenuPlannerTest {
     assertThat(wednesday.energyKcal()).isEqualTo(2085);
   }
 
-  /** 5 套内置方案、3 个示例人设的每一天，推荐餐单都不低于安全热量下限，不会被饮食评分判为“低于基础代谢底线”. */
+  /** 维持目标练休同一能量基线，整周轮换常规餐单，休息日不切到低能量模板. */
+  @Test
+  void plan_maintenance_rotatesFullMenusOnRestDays() {
+    WeekMenu menu =
+        planner.plan(
+            PlanFixtures.starter(), PlanFixtures.linWan(), MealTemplateFixtures.TEMPLATES, CATALOG);
+
+    assertThat(menu.days())
+        .extracting(DayMenu::template)
+        .containsExactly(TRAIN_A, TRAIN_B, TRAIN_C, TRAIN_A, TRAIN_B, TRAIN_C, TRAIN_A);
+    assertThat(menu.day(DayOfWeek.SUNDAY).targets().trainingDay()).isFalse();
+  }
+
+  /** 新旧两版内置方案、3 个示例人设的每一天，推荐餐单都不低于安全热量下限，不会被饮食评分判为“低于基础代谢底线”. */
   @Test
   void plan_builtinPlansForAllPersonas_neverBelowSafeMin() {
     for (BodySnapshot body : PERSONAS) {
@@ -314,7 +333,7 @@ class WeekMenuPlannerTest {
     assertThat(sodiumOf(tuesday)).isEqualTo(1968);
   }
 
-  /** 5 套内置方案、3 个示例人设的每一天，推荐餐单的钠都不超过“钠偏高”提醒线 2200mg. */
+  /** 新旧两版内置方案、3 个示例人设的每一天，推荐餐单的钠都不超过“钠偏高”提醒线 2200mg. */
   @Test
   void plan_builtinPlansForAllPersonas_neverHighSodium() {
     for (BodySnapshot body : PERSONAS) {
@@ -448,10 +467,10 @@ class WeekMenuPlannerTest {
   }
 
   /**
-   * 体重 250kg 的用户依次执行 5 套内置方案，汇总每一天的推荐餐单.
+   * 体重 250kg 的用户依次执行新旧两版内置方案，汇总每一天的推荐餐单.
    *
    * @param templates 餐单模板.
-   * @return 5 周共 35 天的餐单.
+   * @return 10 周共 70 天的餐单.
    */
   private List<DayMenu> heaviestWeek(List<MealTemplate> templates) {
     return BUILTIN_PLANS.stream()

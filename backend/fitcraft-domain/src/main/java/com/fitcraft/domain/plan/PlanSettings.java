@@ -10,7 +10,7 @@ import lombok.Builder;
 /**
  * 方案的练与吃参数：内置方案与自定义方案共用，是每日目标、安全把关与餐单装配的输入.
  *
- * <p>减脂目标的缺口与周降由用户设定并校验范围；塑形、增肌目标一律改用目标的预设值（见 {@link PlanGoal}），保证这两项与目标一致.
+ * <p>减脂目标的缺口与周降由用户设定并校验范围；维持、塑形、增肌目标一律改用目标的预设值（见 {@link PlanGoal}），保证这两项与目标一致.
  *
  * @param goal 方案目标.
  * @param dietStrategy 饮食策略.
@@ -46,7 +46,7 @@ public record PlanSettings(
   private static final int PLACEHOLDER_SESSION_MINUTES = 40;
 
   /**
-   * 校验必填与取值范围；非减脂目标改用目标预设的缺口与周降.
+   * 校验必填与取值范围；非减脂目标改用预设缺口与周降，维持期固定每日均衡.
    *
    * @throws BusinessException 减脂缺口、周降或训练时长超出合理范围时.
    */
@@ -54,6 +54,9 @@ public record PlanSettings(
     Objects.requireNonNull(goal, "goal");
     Objects.requireNonNull(dietStrategy, "dietStrategy");
     Objects.requireNonNull(schedule, "schedule");
+    if (goal == PlanGoal.MAINTAIN) {
+      dietStrategy = DietStrategy.STEADY;
+    }
     if (goal.isFatLoss()) {
       Objects.requireNonNull(weeklyRateKg, "weeklyRateKg");
       weeklyRateKg = weeklyRateKg.setScale(RATE_SCALE, RoundingMode.HALF_UP);

@@ -205,7 +205,7 @@ public final class BodyReportCalculator {
   }
 
   /**
-   * 体重趋势建议：偏瘦、平台期、增肌、稳降、波动平缓依次判断.
+   * 体重趋势建议：维持期单独关注执行与恢复，其余按体重状况和目标给出建议.
    *
    * @param goal 方案目标.
    * @param bmiLevel BMI 分级.
@@ -214,8 +214,11 @@ public final class BodyReportCalculator {
    */
   private static String trendAdvice(PlanGoal goal, BmiLevel bmiLevel, WeightTrend trend) {
     BigDecimal change = trend.weightChangeKg() == null ? BigDecimal.ZERO : trend.weightChangeKg();
+    if (goal == PlanGoal.MAINTAIN) {
+      return "维持期先看三餐是否规律、训练后能否恢复。若体重持续变化或感到疲劳，请找医生或营养师复核。";
+    }
     if (bmiLevel == BmiLevel.UNDERWEIGHT) {
-      return "当前偏瘦，保持训练日 150~200 kcal 干净盈余与每周 4 次抗阻训练。";
+      return "当前偏瘦，建议先请医生或营养师评估体重变化和能量需要，再决定如何安排力量训练。";
     }
     if (trend.plateau()) {
       return "近期体重进入短暂平台期：切勿继续压低热量，本周建议安排 1 天平热量高碳「回碳日」，并将日均步数提升 1500 步。";
@@ -225,7 +228,7 @@ public final class BodyReportCalculator {
           ? "增肌期体重上升 " + change.toPlainString() + " kg，保持训练日干净盈余与渐进超负荷，留意腰围避免脂肪增长过快。"
           : "增肌期体重"
               + (change.signum() < 0 ? "下降 " + change.abs().toPlainString() + " kg" : "持平")
-              + "，训练日建议增加 150~200 kcal 干净盈余，并保证每餐 1 掌心优质蛋白。";
+              + "，先对照方案核对实际进食、力量表现和恢复情况。若体重持续下降，请咨询医生或营养师。";
     }
     if (change.compareTo(WeightTrend.STEADY_LOSS_KG) < 0) {
       String bodyFat =

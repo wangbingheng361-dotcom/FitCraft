@@ -2,12 +2,14 @@ package com.fitcraft.domain.plan;
 
 import static com.fitcraft.domain.training.WorkoutType.CARDIO;
 import static com.fitcraft.domain.training.WorkoutType.CORE;
+import static com.fitcraft.domain.training.WorkoutType.FULL_BODY;
 import static com.fitcraft.domain.training.WorkoutType.HIIT;
 import static com.fitcraft.domain.training.WorkoutType.LOWER;
 import static com.fitcraft.domain.training.WorkoutType.LOW_CARDIO;
 import static com.fitcraft.domain.training.WorkoutType.REST;
 import static com.fitcraft.domain.training.WorkoutType.STRETCH;
 import static com.fitcraft.domain.training.WorkoutType.UPPER;
+import static com.fitcraft.domain.training.WorkoutType.WALK;
 
 import com.fitcraft.domain.body.ActivityLevel;
 import com.fitcraft.domain.body.BodyMeasurement;
@@ -23,7 +25,7 @@ import java.time.Year;
 import java.util.Set;
 
 /**
- * 方案测试共用的原型示例人设与内置方案参数，数据取自原型 {@code data.js#PERSONA_PRESETS} 与 {@code BUILTIN_PLANS}.
+ * 共用原型人设、旧版内置方案参数与 V18 新版课程，旧版保留用于回归用户快照.
  *
  * @author wbh.
  * @since 2026/12/16 22:31:10.
@@ -173,6 +175,73 @@ final class PlanFixtures {
         .sessionMinutes(45)
         .schedule(WeeklySchedule.of(UPPER, LOWER, REST, UPPER, LOWER, STRETCH, REST))
         .build();
+  }
+
+  /**
+   * 每周两次全身力量，不设热量缺口.
+   *
+   * @return 起步方案参数.
+   */
+  static PlanSettings starter() {
+    return PlanSettings.builder()
+        .goal(PlanGoal.MAINTAIN)
+        .dietStrategy(DietStrategy.STEADY)
+        .sessionMinutes(FULL_BODY.getDurationMinutes())
+        .schedule(WeeklySchedule.of(FULL_BODY, REST, REST, FULL_BODY, REST, REST, REST))
+        .build();
+  }
+
+  /**
+   * 短时减脂课，每周两次力量、一次步行.
+   *
+   * @return 短课方案参数.
+   */
+  static PlanSettings shortCut() {
+    return fatLoss(
+            DietStrategy.BALANCED,
+            200,
+            "0.20",
+            WeeklySchedule.of(FULL_BODY, REST, WALK, REST, FULL_BODY, REST, REST))
+        .toBuilder()
+        .sessionMinutes(FULL_BODY.getDurationMinutes())
+        .build();
+  }
+
+  /**
+   * 稳步减脂每周两次全身力量，两次有氧.
+   *
+   * @return 稳步减脂方案参数.
+   */
+  static PlanSettings balancedCut() {
+    return fatLoss(
+            DietStrategy.BALANCED,
+            300,
+            "0.30",
+            WeeklySchedule.of(FULL_BODY, CARDIO, REST, FULL_BODY, REST, CARDIO, REST))
+        .toBuilder()
+        .sessionMinutes(CARDIO.getDurationMinutes())
+        .build();
+  }
+
+  /**
+   * 居家方案按新版课表练习全身力量和核心.
+   *
+   * @return 居家力量塑形参数.
+   */
+  static PlanSettings homeStrength() {
+    return homeTone().toBuilder()
+        .sessionMinutes(CORE.getDurationMinutes())
+        .schedule(WeeklySchedule.of(FULL_BODY, REST, CORE, REST, FULL_BODY, REST, REST))
+        .build();
+  }
+
+  /**
+   * 分化增肌沿用上下肢安排，时间按课表最长一节课给出.
+   *
+   * @return 上下肢增肌参数.
+   */
+  static PlanSettings splitGain() {
+    return leanBulk().toBuilder().sessionMinutes(LOWER.getDurationMinutes()).build();
   }
 
   /**

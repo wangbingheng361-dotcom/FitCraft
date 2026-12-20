@@ -139,9 +139,8 @@ public final class WeekMenuPlanner {
         byKind(templates, MealTemplateVariant.LOW_SODIUM);
     int safeMinKcal = body.metrics().safeMinKcal();
     List<DayMenu> days = new ArrayList<>(WeeklySchedule.DAYS_PER_WEEK);
-    for (DayOfWeek day : DayOfWeek.values()) {
-      DayTargets targets = dayTargetCalculator.calculate(body, settings, DayCondition.planned(day));
-      MealTemplateKind kind = templateFor(settings, day, targets.trainingDay());
+    for (DayTargets targets : dayTargetCalculator.plannedWeek(body, settings)) {
+      MealTemplateKind kind = templateFor(settings, targets.dayOfWeek(), targets.trainingDay());
       MealTemplate template = standard.get(kind);
       if (template == null) {
         throw new IllegalStateException("缺少餐单模板: " + kind);
@@ -274,7 +273,7 @@ public final class WeekMenuPlanner {
   }
 
   /**
-   * 选择当天的模板：轻断食固定用轻断食日；增肌训练日用增肌日、休息日用训练日 B；其余按星期轮换.
+   * 选择餐单：轻断食与增肌使用专用模板，维持期练休同一基线，整周轮换常规训练日餐单，其余按日型和星期轮换.
    *
    * @param settings 方案参数.
    * @param day 星期几.
@@ -290,7 +289,7 @@ public final class WeekMenuPlanner {
       return trainingDay ? MealTemplateKind.BULK_DAY : MealTemplateKind.TRAIN_B;
     }
     int index = day.getValue() - 1;
-    return trainingDay
+    return trainingDay || settings.goal() == PlanGoal.MAINTAIN
         ? TRAINING_ROTATION.get(index % TRAINING_ROTATION.size())
         : REST_ROTATION.get(index % REST_ROTATION.size());
   }

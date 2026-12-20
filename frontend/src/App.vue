@@ -27,6 +27,9 @@ page {
   --line: #eef1f4;
   --line-strong: #dfe4ea;
   --brand: #0d9488;
+  --plan-accent: #b9f9c8;
+  --plan-shade: rgba(4, 24, 31, 0.62);
+  --plan-glass: rgba(255, 255, 255, 0.28);
   --brand-dark: #0f766e;
   --brand-soft: #e7f6f4;
   --brand-border: #c3ece6;

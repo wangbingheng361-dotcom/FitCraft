@@ -11,6 +11,10 @@ import java.util.List;
  * @param tag 卡片角标.
  * @param suitableFor 适合人群.
  * @param summary 方案简介.
+ * @param equipment 所需器材和场地.
+ * @param nutritionTip 日常饮食建议.
+ * @param assessment 档案初筛意见，未建档时为空.
+ * @param preview 标准状态下周一到周日的预算，未建档或被拦截时为空列表.
  * @param intensity 训练强度.
  * @param intensityLabel 训练强度中文名称.
  * @param durationWeeks 周期周数.
@@ -25,6 +29,10 @@ public record PlanTemplateVo(
     String tag,
     String suitableFor,
     String summary,
+    String equipment,
+    String nutritionTip,
+    TemplateAssessmentVo assessment,
+    List<TemplateDayVo> preview,
     Intensity intensity,
     String intensityLabel,
     int durationWeeks,

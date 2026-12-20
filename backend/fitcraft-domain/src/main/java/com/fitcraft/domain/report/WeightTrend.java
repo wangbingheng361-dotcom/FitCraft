@@ -29,6 +29,9 @@ record WeightTrend(
   /** 体重下降超过该值才算稳降，单位 kg. */
   static final BigDecimal STEADY_LOSS_KG = new BigDecimal("-0.5");
 
+  /** 维持期在原有平稳区间内的趋势分. */
+  private static final int MAINTAIN_STABLE = 88;
+
   /** 增肌期体重持平或上升的趋势分. */
   private static final int GAIN_ON_TRACK = 88;
 
@@ -91,7 +94,7 @@ record WeightTrend(
   }
 
   /**
-   * 体态趋势得分：增肌看体重是否增长，减脂与塑形看是否下降.
+   * 体态趋势得分：维持看变化幅度，增肌看增长，减脂与塑形看下降.
    *
    * @param goal 方案目标.
    * @param delta 体重变化，单位 kg.
@@ -99,6 +102,8 @@ record WeightTrend(
    */
   private static int score(PlanGoal goal, BigDecimal delta) {
     return switch (goal) {
+      case MAINTAIN ->
+          delta.abs().compareTo(STEADY_LOSS_KG.abs()) <= 0 ? MAINTAIN_STABLE : LOSS_FLAT;
       case MUSCLE_GAIN -> delta.signum() >= 0 ? GAIN_ON_TRACK : GAIN_OFF_TRACK;
       case FAT_LOSS, RECOMP -> {
         if (delta.compareTo(STEADY_LOSS_KG) < 0) {

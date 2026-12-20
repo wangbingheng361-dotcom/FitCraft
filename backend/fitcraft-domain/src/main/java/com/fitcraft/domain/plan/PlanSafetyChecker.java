@@ -6,6 +6,7 @@ import com.fitcraft.domain.body.BodySnapshot;
 import com.fitcraft.domain.training.WorkoutType;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.time.Year;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -111,6 +112,18 @@ public final class PlanSafetyChecker {
 
   /** 估算周降的中间精度. */
   private static final int RATE_PRECISION = 6;
+
+  /**
+   * 方案库预览和启用共用同一评估，启用时按最新档案重算.
+   *
+   * @param template 内置方案.
+   * @param body 当前身体状况.
+   * @param year 业务年份，用于推算年龄.
+   * @return 个性化建议和全部拦截原因.
+   */
+  public TemplateAssessment assessTemplate(PlanTemplate template, BodySnapshot body, Year year) {
+    return TemplateAssessment.evaluate(template, body, year, check(template.getSettings(), body));
+  }
 
   /**
    * 对方案参数做安全把关.
@@ -291,7 +304,7 @@ public final class PlanSafetyChecker {
   }
 
   /**
-   * 检查 7：同部位大肌群（上肢或下肢）不连续两天训练，修正时把后一天换成另一部位或核心.
+   * 检查 7：全身课与上下肢课避免连续刺激同一部位，循环课表也检查周日与下周一.
    *
    * @param settings 方案参数.
    * @param draft 结果草稿.
@@ -299,12 +312,18 @@ public final class PlanSafetyChecker {
   private static void checkConsecutiveMajorMuscle(PlanSettings settings, Draft draft) {
     List<WorkoutType> days = settings.schedule().days();
     boolean found = false;
-    for (int i = 0; i + 1 < days.size(); i++) {
+    for (int i = 0; i < days.size(); i++) {
       WorkoutType current = days.get(i);
-      if (current.isMajorMuscleSplit() && current == days.get(i + 1)) {
+      int next = (i + 1) % days.size();
+      if (current.overlapsStrength(days.get(next))) {
         found = true;
-        draft.schedule.set(
-            i + 1, current == WorkoutType.LOWER ? WorkoutType.UPPER : WorkoutType.CORE);
+        // 只调整仍然冲突的课程，保留频率检查刚补的休息和拉伸。
+        if (draft.schedule.get(i).overlapsStrength(draft.schedule.get(next))) {
+          WorkoutType following = draft.schedule.get((next + 1) % days.size());
+          boolean canTrainUpper =
+              current == WorkoutType.LOWER && !WorkoutType.UPPER.overlapsStrength(following);
+          draft.schedule.set(next, canTrainUpper ? WorkoutType.UPPER : WorkoutType.CORE);
+        }
       }
     }
     if (found) {
@@ -313,7 +332,7 @@ public final class PlanSafetyChecker {
           IssueLevel.AMBER,
           PENALTY_CONSECUTIVE,
           "同部位大肌群连续两天训练",
-          "大肌群需 48 小时恢复，建议错开部位或穿插有氧");
+          "建议错开同一部位的力量训练，留出恢复时间");
     }
   }
 

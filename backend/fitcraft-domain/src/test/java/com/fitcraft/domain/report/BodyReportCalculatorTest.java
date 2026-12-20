@@ -103,9 +103,9 @@ class BodyReportCalculatorTest {
     assertThat(report.prescriptions()).last().isEqualTo("近期睡眠 6.8h 偏短，易升高皮质醇与甜食渴望，建议提前 30 分钟入睡。");
   }
 
-  /** 苏禾偏瘦增肌：综合 95，五维 91 / 100 / 100 / 96 / 88，体重 +1.3kg，第一条建议按偏瘦给出，与原型一致. */
+  /** 苏禾偏瘦增肌时保留原型评分，建议先接受评估，不指定统一的热量盈余和训练频率. */
   @Test
-  void generate_suHe_matchesPrototype() {
+  void generate_suHe_preservesScoreAndAdvisesAssessment() {
     BodyReport report =
         calculator.generate(
             new BodyReportInput(
@@ -127,9 +127,17 @@ class BodyReportCalculatorTest {
     assertThat(scores(report)).containsExactly(91, 100, 100, 96, 88);
     assertThat(report.weightChangeKg()).isEqualByComparingTo("1.3");
     assertThat(report.bodyFatChangePct()).isEqualByComparingTo("-0.3");
-    assertThat(report.prescriptions())
-        .first()
-        .isEqualTo("当前偏瘦，保持训练日 150~200 kcal 干净盈余与每周 4 次抗阻训练。");
+    assertThat(report.prescriptions()).first().isEqualTo("当前偏瘦，建议先请医生或营养师评估体重变化和能量需要，再决定如何安排力量训练。");
+  }
+
+  /** 维持期不鼓励追求降重，即使体重下降也只提示复盘习惯和恢复. */
+  @Test
+  void generate_maintenance_focusesOnConsistency() {
+    BodyReport report = calculator.generate(input(PlanGoal.MAINTAIN, SUNDAY, linWanWeek()));
+
+    assertThat(report.plateau()).isFalse();
+    assertThat(report.prescriptions()).first().asString().contains("维持", "恢复");
+    assertThat(report.scoreOf(ReportDimension.TREND)).isLessThan(92);
   }
 
   /** 周三查看：周一完成、周二漏练计入应练，今天还没练不算漏练，训练履约 round(1/2×90)+10 = 55. */
@@ -227,9 +235,9 @@ class BodyReportCalculatorTest {
     assertThat(report.plateau()).isFalse();
   }
 
-  /** 增肌期体重下降：体态趋势 65，建议增加干净盈余（原型此时仍提示“维持当前节奏”，这里按增肌目标修正）. */
+  /** 增肌方案已有热量预算，体重下降时先复核执行情况，避免在预算上重复增加固定热量. */
   @Test
-  void generate_muscleGainWeightDrop_advisesSurplus() {
+  void generate_muscleGainWeightDrop_reviewsIntakeBeforeAdjusting() {
     BodyReport report =
         calculator.generate(
             new BodyReportInput(
@@ -243,7 +251,7 @@ class BodyReportCalculatorTest {
     assertThat(report.scoreOf(ReportDimension.TREND)).isEqualTo(65);
     assertThat(report.prescriptions())
         .first()
-        .isEqualTo("增肌期体重下降 0.8 kg，训练日建议增加 150~200 kcal 干净盈余，并保证每餐 1 掌心优质蛋白。");
+        .isEqualTo("增肌期体重下降 0.8 kg，先对照方案核对实际进食、力量表现和恢复情况。若体重持续下降，请咨询医生或营养师。");
   }
 
   /**

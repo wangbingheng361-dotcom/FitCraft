@@ -16,6 +16,7 @@ import java.util.List;
  * @param deficitKcal 基础热量缺口，单位 kcal，负数表示盈余.
  * @param weeklyRateKg 期望每周减重，单位 kg，负数表示增重.
  * @param sessionMinutes 单次训练时长，单位分钟.
+ * @param durationLabel 课表中正式训练的时长范围.
  * @param schedule 周一到周日的训练类型.
  * @param trainingDays 每周训练日数量.
  * @author wbh.
@@ -29,5 +30,6 @@ public record PlanSettingsVo(
     int deficitKcal,
     BigDecimal weeklyRateKg,
     int sessionMinutes,
+    String durationLabel,
     List<WorkoutType> schedule,
     int trainingDays) {}

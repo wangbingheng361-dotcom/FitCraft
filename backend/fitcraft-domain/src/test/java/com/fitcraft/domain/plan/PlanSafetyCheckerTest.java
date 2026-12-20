@@ -2,6 +2,7 @@ package com.fitcraft.domain.plan;
 
 import static com.fitcraft.domain.training.WorkoutType.CARDIO;
 import static com.fitcraft.domain.training.WorkoutType.CORE;
+import static com.fitcraft.domain.training.WorkoutType.FULL_BODY;
 import static com.fitcraft.domain.training.WorkoutType.HIIT;
 import static com.fitcraft.domain.training.WorkoutType.LOWER;
 import static com.fitcraft.domain.training.WorkoutType.LOW_CARDIO;
@@ -193,6 +194,38 @@ class PlanSafetyCheckerTest {
         .extracting(PlanIssue::code)
         .containsExactly(PlanCheckCode.CONSECUTIVE_MAJOR_MUSCLE);
     assertThat(result.suggestedSettings().schedule().days().get(1)).isEqualTo(UPPER);
+  }
+
+  /** 全身力量和上下肢分化有重复肌群，周日和次周周一也要检查. */
+  @Test
+  void check_fullBodyAcrossWeeks_warnsAndSeparates() {
+    PlanSettings settings =
+        PlanFixtures.fatLoss(
+            DietStrategy.BALANCED,
+            200,
+            "0.20",
+            WeeklySchedule.of(UPPER, REST, CARDIO, REST, LOWER, REST, FULL_BODY));
+
+    PlanCheckResult result = checker.check(settings, PlanFixtures.linWan());
+
+    assertThat(result.issues())
+        .extracting(PlanIssue::code)
+        .containsExactly(PlanCheckCode.CONSECUTIVE_MAJOR_MUSCLE);
+    assertThat(result.suggestedSettings().schedule().days().getFirst()).isEqualTo(CORE);
+  }
+
+  /** 一周每天练全身时，修正连练不能覆盖已补的休息日或拉伸日. */
+  @Test
+  void check_everyDayFullBody_keepsRecoveryDays() {
+    PlanSettings settings =
+        PlanFixtures.starter().toBuilder()
+            .schedule(
+                new WeeklySchedule(Collections.nCopies(WeeklySchedule.DAYS_PER_WEEK, FULL_BODY)))
+            .build();
+
+    PlanCheckResult result = checker.check(settings, PlanFixtures.linWan());
+
+    assertThat(result.suggestedSettings().schedule().days()).contains(REST, STRETCH, FULL_BODY);
   }
 
   /** 单次训练超过 90 分钟：黄色提醒，修正为 45 分钟. */

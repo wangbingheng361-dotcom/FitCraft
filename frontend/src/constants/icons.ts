@@ -3,6 +3,7 @@
  * 新增图标时保持同样的网格与线宽，视觉才统一。
  */
 export const ICON_PATHS = {
+  more: 'M5 12h.1m6.9 0h.1m6.9 0h.1',
   plus: 'M12 5v14M5 12h14',
   minus: 'M5 12h14',
   check: 'M5 12.5l4.5 4.5L19 7.5',

@@ -33,6 +33,8 @@ export type EnergyUnit = 'KCAL' | 'KJ'
 export type FoodWarning = 'ADDED_SUGAR' | 'HIGH_FAT_SODIUM'
 export type MealSlot = 'BREAKFAST' | 'LUNCH' | 'DINNER' | 'SNACK'
 export type WorkoutType =
+  | 'FULL_BODY'
+  | 'WALK'
   | 'UPPER'
   | 'LOWER'
   | 'CORE'
@@ -41,8 +43,8 @@ export type WorkoutType =
   | 'HIIT'
   | 'STRETCH'
   | 'REST'
-export type PlanGoal = 'FAT_LOSS' | 'RECOMP' | 'MUSCLE_GAIN'
-export type DietStrategy = 'BALANCED' | 'CARB_CYCLE' | 'FASTING_16_8' | 'LEAN_SURPLUS'
+export type PlanGoal = 'MAINTAIN' | 'FAT_LOSS' | 'RECOMP' | 'MUSCLE_GAIN'
+export type DietStrategy = 'STEADY' | 'BALANCED' | 'CARB_CYCLE' | 'FASTING_16_8' | 'LEAN_SURPLUS'
 export type Intensity = 'LOW' | 'MEDIUM' | 'HIGH'
 export type Readiness = 'NORMAL' | 'ENERGETIC' | 'TIRED' | 'PERIOD'
 export type CheckStatus = 'SAFE' | 'WARN' | 'BLOCKED'
@@ -290,6 +292,8 @@ export interface PlanSettingsVo {
   /** 期望每周减重 kg，负数为增重. */
   weeklyRateKg: number
   sessionMinutes: number
+  /** 训练日实际课程时长范围，含分钟单位. */
+  durationLabel: string
   /** 周一到周日，共 7 项. */
   schedule: WorkoutType[]
   trainingDays: number
@@ -301,6 +305,23 @@ export interface PlanPhaseVo {
   description: string
 }
 
+/** 按最新身体档案评估，推荐只作为挑选起点. */
+export interface TemplateAssessmentVo {
+  recommendation: string | null
+  blockers: string[]
+  cautions: string[]
+}
+
+/** 标准状态下，未完成训练前的单日预算. */
+export interface TemplateDayVo {
+  recommendedWorkout: WorkoutType
+  targetKcal: number
+  proteinG: number
+  carbsG: number
+  fatG: number
+  fiberG: number
+}
+
 /** GET /api/v1/plan/templates 列表项. */
 export interface PlanTemplateVo {
   code: string
@@ -308,6 +329,10 @@ export interface PlanTemplateVo {
   tag: string
   suitableFor: string
   summary: string
+  equipment: string | null
+  nutritionTip: string | null
+  assessment: TemplateAssessmentVo | null
+  preview: TemplateDayVo[]
   intensity: Intensity
   intensityLabel: string
   durationWeeks: number

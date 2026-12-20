@@ -109,8 +109,21 @@ public class BodyProfileAppService {
    * @throws BusinessException 用户尚未建档时，错误码为 PROFILE_NOT_FOUND.
    */
   public BodySnapshot loadSnapshot(Long userId) {
-    BodyProfile profile = loadProfile(userId);
-    return new BodySnapshot(profile, metabolismCalculator.calculate(profile, Year.now(clock)));
+    return findSnapshot(userId)
+        .orElseThrow(() -> new BusinessException(BodyErrorCode.PROFILE_NOT_FOUND));
+  }
+
+  /**
+   * 按需取得身体状况，尚未建档时仍可浏览通用方案.
+   *
+   * @param userId 当前用户 id.
+   * @return 当前档案和代谢指标，未建档时为空.
+   */
+  public Optional<BodySnapshot> findSnapshot(Long userId) {
+    return bodyProfileRepository
+        .findByUserId(userId)
+        .map(profile ->
+            new BodySnapshot(profile, metabolismCalculator.calculate(profile, Year.now(clock))));
   }
 
   /**

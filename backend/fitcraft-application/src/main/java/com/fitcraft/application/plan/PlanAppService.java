@@ -2,7 +2,6 @@ package com.fitcraft.application.plan;
 
 import com.fitcraft.application.body.BodyProfileAppService;
 import com.fitcraft.domain.body.BodySnapshot;
-import com.fitcraft.domain.plan.PlanCheckResult;
 import com.fitcraft.domain.plan.PlanErrorCode;
 import com.fitcraft.domain.plan.PlanPhase;
 import com.fitcraft.domain.plan.PlanSafetyChecker;
@@ -14,6 +13,7 @@ import com.fitcraft.domain.plan.UserPlanRepository;
 import com.fitcraft.domain.shared.BusinessException;
 import java.time.Clock;
 import java.time.LocalDate;
+import java.time.Year;
 import java.util.List;
 import java.util.Optional;
 import lombok.RequiredArgsConstructor;
@@ -82,7 +82,10 @@ public class PlanAppService {
         planTemplateRepository
             .findEnabledByCode(cmd.getTemplateCode())
             .orElseThrow(() -> new BusinessException(PlanErrorCode.TEMPLATE_NOT_FOUND));
-    return activate(userId, PlanSelection.of(template), template.getPhases());
+    BodySnapshot body = bodyProfileAppService.loadSnapshot(userId);
+    List<String> blockers =
+        planSafetyChecker.assessTemplate(template, body, Year.now(clock)).blockers();
+    return activate(userId, PlanSelection.of(template), template.getPhases(), blockers);
   }
 
   /**
@@ -96,7 +99,9 @@ public class PlanAppService {
   @Transactional(rollbackFor = Exception.class)
   public ActivePlanVo activateCustom(Long userId, CustomPlanCmd cmd) {
     PlanSelection selection = PlanSelection.custom(planAssembler.toSettings(cmd));
-    return activate(userId, selection, UserPlan.CUSTOM_PLAN_PHASES);
+    BodySnapshot body = bodyProfileAppService.loadSnapshot(userId);
+    List<String> blockers = planSafetyChecker.check(selection.settings(), body).blockingTitles();
+    return activate(userId, selection, UserPlan.CUSTOM_PLAN_PHASES, blockers);
   }
 
   /**
@@ -131,18 +136,18 @@ public class PlanAppService {
    * @param userId 当前用户 id.
    * @param selection 选定的方案.
    * @param phases 分周阶段.
+   * @param blockers 按最新档案和待保存方案得出的拦截结论.
    * @return 执行中的方案.
    * @throws BusinessException 存在红色拦截项时，错误码为 PLAN_BLOCKED，提示语列出各项拦截结论.
    */
-  private ActivePlanVo activate(Long userId, PlanSelection selection, List<PlanPhase> phases) {
-    BodySnapshot body = bodyProfileAppService.loadSnapshot(userId);
-    PlanCheckResult check = planSafetyChecker.check(selection.settings(), body);
-    if (!check.allowsActivation()) {
+  private ActivePlanVo activate(
+      Long userId, PlanSelection selection, List<PlanPhase> phases, List<String> blockers) {
+    if (!blockers.isEmpty()) {
       throw new BusinessException(
           PlanErrorCode.PLAN_BLOCKED,
           PlanErrorCode.PLAN_BLOCKED.getDefaultMessage()
               + "："
-              + String.join(TITLE_SEPARATOR, check.blockingTitles()));
+              + String.join(TITLE_SEPARATOR, blockers));
     }
     LocalDate today = LocalDate.now(clock);
     Optional<UserPlan> existing = userPlanRepository.findByUserId(userId);

@@ -4,6 +4,7 @@ import com.fitcraft.domain.shared.BusinessException;
 import com.fitcraft.domain.training.WorkoutType;
 import java.time.DayOfWeek;
 import java.util.Collections;
+import java.util.IntSummaryStatistics;
 import java.util.List;
 import java.util.Objects;
 
@@ -70,6 +71,26 @@ public record WeeklySchedule(List<WorkoutType> days) {
    */
   public int trainingDayCount() {
     return (int) days.stream().filter(WorkoutType::isTrainingDay).count();
+  }
+
+  /**
+   * 按课表实际课时给出训练日时长范围，拉伸和休息不算正式训练.
+   *
+   * @return 单次训练时长，单位分钟.
+   */
+  public String durationLabel() {
+    IntSummaryStatistics minutes =
+        days.stream()
+            .filter(WorkoutType::isTrainingDay)
+            .mapToInt(WorkoutType::getDurationMinutes)
+            .summaryStatistics();
+    if (minutes.getCount() == 0) {
+      return "无训练课";
+    }
+    return (minutes.getMin() == minutes.getMax()
+            ? String.valueOf(minutes.getMax())
+            : minutes.getMin() + "–" + minutes.getMax())
+        + " 分钟";
   }
 
   /**

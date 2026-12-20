@@ -78,12 +78,14 @@ export const FOOD_WARNING_LABELS: Record<FoodWarning, string> = {
 }
 
 export const PLAN_GOAL_OPTIONS: Option<PlanGoal>[] = [
+  { value: 'MAINTAIN', label: '维持体重' },
   { value: 'FAT_LOSS', label: '减脂降重' },
   { value: 'RECOMP', label: '紧致塑形' },
   { value: 'MUSCLE_GAIN', label: '温和增肌' },
 ]
 
 export const DIET_STRATEGY_OPTIONS: Option<DietStrategy>[] = [
+  { value: 'STEADY', label: '每日均衡' },
   { value: 'BALANCED', label: '均衡控卡' },
   { value: 'CARB_CYCLE', label: '碳水循环' },
   { value: 'FASTING_16_8', label: '16+8 轻断食' },
@@ -92,6 +94,8 @@ export const DIET_STRATEGY_OPTIONS: Option<DietStrategy>[] = [
 
 /** 训练类型的完整名称与排期格子里的短名称，与后端 WorkoutType 一致. */
 export const WORKOUT_OPTIONS: (Option<WorkoutType> & { shortLabel: string })[] = [
+  { value: 'FULL_BODY', label: '全身力量', shortLabel: '全身' },
+  { value: 'WALK', label: '节奏步行', shortLabel: '步行' },
   { value: 'UPPER', label: '上肢力量', shortLabel: '上肢' },
   { value: 'LOWER', label: '下肢臀腿', shortLabel: '下肢' },
   { value: 'CORE', label: '核心紧致', shortLabel: '核心' },

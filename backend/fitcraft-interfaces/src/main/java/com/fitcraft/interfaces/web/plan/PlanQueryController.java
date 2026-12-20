@@ -52,12 +52,14 @@ public class PlanQueryController {
   /**
    * 查询方案库.
    *
+   * @param userId 当前用户 id，用于按档案预览.
    * @return 上架中的内置方案，含参数与分周阶段.
    */
   @Operation(summary = "方案库")
   @GetMapping("/templates")
-  public Result<List<PlanTemplateVo>> listTemplates() {
-    return Result.success(planTemplateQueryService.listTemplates());
+  public Result<List<PlanTemplateVo>> listTemplates(
+      @Parameter(hidden = true) @CurrentUser Long userId) {
+    return Result.success(planTemplateQueryService.listTemplates(userId));
   }
 
   /**

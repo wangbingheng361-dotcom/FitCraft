@@ -5,7 +5,7 @@ import lombok.AllArgsConstructor;
 import lombok.Getter;
 
 /**
- * 训练类型：方案每周排期里每天对应一种类型，时长与消耗取自原型 {@code data.js#WORKOUT_LIBRARY}.
+ * 训练类型：方案每周排期里每天对应一种类型，原有训练的时长与消耗取自原型 {@code data.js#WORKOUT_LIBRARY}.
  *
  * <p>方案规则会按具体类型分支（HIIT 拦截、上下肢连练、休息日判断），因此用枚举建模；各类型的动作明细是可运营的参考数据， 由 {@link WorkoutRoutine}
  * 从迁移导入的动作库加载.
@@ -16,6 +16,10 @@ import lombok.Getter;
 @Getter
 @AllArgsConstructor
 public enum WorkoutType {
+  /** 低冲击全身抗阻课，覆盖上下肢和躯干. */
+  FULL_BODY("全身力量", "全身", 25, 100, false, "轻阻力练推、拉和起坐，动作稳定后再加阻力"),
+  /** 可分段进行的平地步行课. */
+  WALK("节奏步行", "步行", 20, 75, false, "平路走到微喘，仍能说完整句子"),
   /** 上肢力量. */
   UPPER("上肢力量", "上肢", 38, 245, false, "胸背肩臂塑形 · 提升静态代谢"),
   /** 下肢臀腿. */
@@ -23,7 +27,7 @@ public enum WorkoutType {
   /** 核心紧致. */
   CORE("核心紧致", "核心", 30, 195, false, "深层腹横肌激活 · 收紧腰围"),
   /** 中速有氧. */
-  CARDIO("中速有氧", "有氧", 35, 270, false, "Zone 2 黄金燃脂心率 (125~145 bpm)"),
+  CARDIO("中速有氧", "有氧", 35, 270, false, "快走或椭圆机，呼吸加快但仍能交谈"),
   /** 护膝有氧：全程零跳跃，替代 HIIT 的关节友好选项. */
   LOW_CARDIO("护膝有氧", "护膝", 35, 235, false, "全程零跳跃 · 关节友好燃脂"),
   /** HIIT 燃脂：含跳跃，膝盖不适或大基数时禁止. */
@@ -61,12 +65,17 @@ public enum WorkoutType {
   }
 
   /**
-   * 判断是否为需要 48 小时恢复的大肌群分化训练（上肢或下肢）.
+   * 判断相邻两堂抗阻课是否重复训练同一大肌群；全身课同时覆盖上下肢.
    *
-   * @return 上肢或下肢力量返回 true.
+   * @param next 次日的训练类型.
+   * @return 有重复时返回 true.
    */
-  public boolean isMajorMuscleSplit() {
-    return this == UPPER || this == LOWER;
+  public boolean overlapsStrength(WorkoutType next) {
+    return switch (this) {
+      case FULL_BODY -> next == FULL_BODY || next == UPPER || next == LOWER;
+      case UPPER, LOWER -> next == this || next == FULL_BODY;
+      case WALK, CORE, CARDIO, LOW_CARDIO, HIIT, STRETCH, REST -> false;
+    };
   }
 
   /**

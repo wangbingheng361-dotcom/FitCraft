@@ -7,6 +7,7 @@ import com.fitcraft.domain.nutrition.MealSlot;
 import com.fitcraft.domain.training.WorkoutType;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.time.DayOfWeek;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -63,6 +64,19 @@ public final class DayTargetCalculator {
 
   /** 腰椎保护替换训练时的说明. */
   private static final String LUMBAR_SWAP_NOTE = "腰椎保护：今日高冲击训练已替换为护膝有氧，避免跳跃落地冲击腰椎。";
+
+  /**
+   * 按周一到周日预估标准状态下的目标，方案预览与排餐共用，不提前计入打卡消耗.
+   *
+   * @param body 身体状况.
+   * @param settings 方案参数.
+   * @return 一周练吃目标.
+   */
+  public List<DayTargets> plannedWeek(BodySnapshot body, PlanSettings settings) {
+    return Arrays.stream(DayOfWeek.values())
+        .map(day -> calculate(body, settings, DayCondition.planned(day)))
+        .toList();
+  }
 
   /**
    * 计算某一天的练与吃目标.
